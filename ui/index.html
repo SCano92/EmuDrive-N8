@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>EmuDrive N8</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main id="escena">
+  <div id="marco">
+    <canvas id="pantalla" width="256" height="240"></canvas>
+    <div id="lineas"></div>
+    <!-- portada: consola apagada -->
+    <section id="portada">
+      <div class="logo"><span class="cart"></span><div><h1>EmuDrive <b>N8</b></h1><p>EverDrive N8 · BIOS · OS · juegos</p></div></div>
+      <div id="pasos">
+        <div class="paso" id="p_bios"><i></i><div><strong>BIOS del cartucho</strong><span id="t_bios">Sin elegir</span></div><button data-acc="bios">Elegir…</button></div>
+        <div class="paso" id="p_img"><i></i><div><strong>microSD</strong><span id="t_img">Sin montar</span></div><button data-acc="carpeta">Unidad…</button><button data-acc="montar" class="prin">Imagen .img…</button></div>
+      </div>
+      <p class="pista">Mete la microSD en el lector del PC y pulsa <b>Unidad…</b>, o arrastra un <b>.img</b> o una carpeta a esta ventana.</p>
+    </section>
+    <div id="aviso" hidden></div>
+    <div id="pausado" hidden>PAUSA</div>
+  </div>
+</main>
+<footer id="barra">
+  <span id="b_modo" class="chip"></span>
+  <span id="b_img" class="nombre"></span>
+  <span class="esp"></span>
+  <span id="b_juego"></span>
+  <span id="b_fps"></span>
+</footer>
+
+<!-- ventanas -->
+<dialog id="d_controles">
+  <h2>Mandos</h2>
+  <div class="pestanas"><button data-j="0" class="sel">Mando 1</button><button data-j="1">Mando 2</button></div>
+  <p class="nota">Pulsa una casilla y luego la tecla o el botón del mando (USB / Xbox). <kbd>Supr</kbd> borra la casilla.</p>
+  <table id="t_controles"><thead><tr><th>Botón</th><th>Teclado</th><th>Mando</th></tr></thead><tbody></tbody></table>
+  <div class="otras"><label>Micrófono (Famicom, mando 2) <button class="tecla" data-btn="mic" data-tipo="k"></button></label>
+    <label>Avance rápido de la emulación (mantener) <button class="tecla" data-btn="turbo" data-tipo="k"></button></label></div>
+  <div class="botones"><button id="c_def">Restablecer</button><span class="esp"></span><button id="c_ok" class="prin">Listo</button></div>
+</dialog>
+<dialog id="d_info"><div id="info_txt"></div><div class="botones"><span class="esp"></span><button class="prin" onclick="this.closest('dialog').close()">Cerrar</button></div></dialog>
+
+<script>require('./app.js');</script>
+</body>
+</html>

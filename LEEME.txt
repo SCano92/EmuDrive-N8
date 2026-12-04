@@ -1,0 +1,116 @@
+EmuDrive N8 1.8
+===============
+
+Emulador del cartucho EverDrive N8 (clon) para Windows. Arranca con TU BIOS, lee la imagen (.img) de tu microSD
+y hace lo mismo que la consola: la BIOS carga el OS (OpenFirmware), el menu lanza los juegos y RESET vuelve al menu.
+Las partidas se guardan en el .img.
+
+Instalar
+--------
+No se instala: descomprime la carpeta donde quieras (por ejemplo C:\EmuDrive) y abre "EmuDrive N8.exe".
+Windows puede avisar con SmartScreen porque el programa no esta firmado: "Mas informacion" -> "Ejecutar de todas formas".
+
+Primera vez
+-----------
+1. Archivo -> Elegir la BIOS (N8BIOS.BIN): una copia de la BIOS de TU cartucho (16 o 32 KB). EmuDrive no la trae
+   ni se puede descargar: es software del fabricante del cartucho.
+   EmuDrive guarda una copia en su carpeta de datos; no hace falta volver a elegirla.
+2. Monta la microSD de una de estas dos formas (la consola se enciende sola):
+   a) La tarjeta en el lector del PC: Archivo -> Montar unidad o carpeta (Ctrl+Mayus+O) y elige la unidad
+      (por ejemplo E:\). Sirve tambien una carpeta del PC con el contenido de la SD (EDFC, juegos...).
+   b) Una imagen: Archivo -> Montar imagen de microSD (.img) (Ctrl+O), o arrastra el .img a la ventana.
+   Archivo -> Desmontar microSD apaga la consola y la suelta.
+
+Unidad o carpeta: como funciona
+-------------------------------
+EmuDrive lee los archivos de la tarjeta con Windows y arma con ellos una microSD virtual (FAT32): la BIOS, el OS y
+los juegos la ven como la tarjeta de verdad. Lo que escribe el OS (partidas .srm, ajustes, la copia de la BIOS...)
+se guarda en memoria y se copia a la tarjeta, como archivos normales, al desmontar, al cerrar EmuDrive, al cambiar
+de modo y al apagar y encender. No hace falta ser administrador y no se toca la tarjeta sector a sector.
+  - No saques la tarjeta del lector mientras esta montada: si al desmontar no esta, EmuDrive avisa y no la suelta
+    hasta que la vuelvas a meter.
+  - EmuDrive no borra nada de la tarjeta.
+  - En la SD virtual los archivos nunca estan fragmentados: un fallo de "RBF fragmentado" de la tarjeta real no se ve.
+
+Como hacer un .img de tu microSD (si prefieres imagen): con Win32 Disk Imager, "Read" de la tarjeta a un archivo.
+Trabaja con una COPIA: EmuDrive escribe en el .img igual que en la tarjeta real.
+
+Partidas (automatico)
+---------------------
+Como en el cartucho real, el OS guarda la partida al pulsar RESET. EmuDrive lo hace solo cuando hace falta: al
+desmontar, al cambiar de modo, al apagar y encender y al cerrar el programa con un juego en marcha, pulsa RESET y
+espera a que el OS termine de escribir en el .img.
+
+Modos (menu Consola)
+--------------------
+  NES               NTSC 60 Hz. Sin el sonido de expansion del cartucho (la NES no lo usa).
+  Famicom           NTSC 60 Hz. Con el sonido del cartucho (VRC6, Namco 163, 5B) y el microfono del mando 2.
+  Dendy / famiclon  50 Hz con los tiempos del Dendy (312 lineas; los juegos NTSC van a su velocidad casi normal).
+Cambiar de modo reinicia la consola (con la partida a salvo). El sonido de expansion se puede activar o quitar
+aparte (Consola -> Sonido de expansion).
+
+Mandos (menu Controles -> Configurar los mandos, Ctrl+K)
+--------------------------------------------------------
+Teclado y mandos USB/Xbox (los botones y los ejes). Pulsa una casilla y luego la tecla o el boton; Supr la borra.
+  Mando 1: flechas, X = A, Z = B, Mayus derecha = Select, Intro = Start
+  Mando 2: W A S D, K = A, J = B, U = Select, I = Start
+  Turbo A / Turbo B (15 pulsaciones por segundo): mando 1 V / C, mando 2 L / H; en el mando USB, botones 1 y 3.
+  M (mantener) = microfono (modo Famicom).  Tab (mantener) = avance rapido de la emulacion.
+  Ctrl+R = RESET.  Ctrl+Alt+R = RESET largo (siempre al menu).  Ctrl+P = pausa.  F11 = pantalla completa.
+  Ctrl+1..4 = tamano.
+
+Solo la BIOS (Consola -> Encender solo con la BIOS, Ctrl+B)
+------------------------------------------------------------
+Enciende la consola sin microSD, para ver que hace la BIOS sola (sin tarjeta enseña su error de inicializacion
+de la SD, como el cartucho real). La imagen montada no se cierra: al quitar la opcion vuelve a entrar.
+
+Video
+-----
+Tamano x1-x4, pantalla completa, imagen nitida / suavizada / lineas de TV, recorte de 8 lineas arriba y abajo
+(lo que tapa una TV) y paletas .pal de 192 bytes (Video -> Cargar una paleta).
+
+Mappers de esta version (195)
+-----------------------------
+0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13, 15, 16, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32, 33, 34, 35, 36, 37, 38, 40, 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 56, 57, 58, 59, 60, 61, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 82, 83, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99, 101, 103, 105, 106, 107, 108, 111, 112, 113, 114, 115, 116, 117, 118, 119, 121, 132, 133, 134, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 164, 165, 168, 171, 172, 173, 175, 176, 177, 178, 180, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 205, 206, 207, 209, 210, 211, 212, 213, 214, 215, 216, 219, 220, 221, 222, 227, 228, 229, 231, 232, 234, 238, 240, 241, 242, 243, 244, 245, 246, 248, 249, 250, 252, 253, 254.
+Todos siguen la logica de los RBF del OpenFirmware 1.1.0: se comprobaron contra su Verilog (simulado con Icarus)
+escritura a escritura (488 secuencias, todas iguales). El sonido FM del VRC7 y el del FDS dan las mismas muestras
+que su Verilog, una a una.
+Fase 2: Konami VRC1/VRC2/VRC3/VRC4, Irem G-101 y H3001, Jaleco SS88006, Taito TC0190/TC0690/X1-005/X1-017,
+Sunsoft 1-4, Namco 108/175/340, Tengen RAMBO-1, Bandai FCG/LZ93D50 con EEPROM (se guarda como partida),
+FK23C, NTDEC, Daou y las variantes del MMC3 (multicartuchos y Waixing).
+El 60 (4-in-1 por reset) cambia de juego con RESET; RESET largo (Ctrl+Alt+R) vuelve al menu.
+Del MMC5 falta el modo de pantalla partida vertical (solo lo usa Uchuu Keibitai SDF).
+Si un juego usa otro mapper, EmuDrive lo avisa: pulsa RESET para volver al menu.
+Fase 3: Konami VRC7 con su sonido FM (Lagrange Point, Tiny Toon Adventures 2 J), J.Y. Company (90/209/211 y 35),
+116, 59, 83, 253, 91, 117, 222, 220 y el Famicom Disk System (254 del N8).
+FDS: como en el cartucho, hace falta tu BIOS del FDS en EDFC/DISKSYS.ROM; el OS la parchea al lanzar el disco.
+Con B + Select mantenidos ~1 s se cambia de cara. En el modo NES, como en el N8 de NES, el juego no puede leer los
+registros $4030-$4092 (el OS ya cambia los programas para que no hagan falta) y no hay sonido del FDS.
+EEPROM de Bandai (16/157/159, Dragon Ball Z...): el OS la carga al lanzar el juego y la guarda en la SD al pulsar
+RESET (como en el cartucho: antes de apagar, pulsa RESET).
+Reproductor NSF del OpenFirmware (107.RBF; propuesto al proyecto, docs/reproductor-nsf.md): el mapper 31 con los chips de sonido VRC6, MMC5, Namco 163 y
+Sunsoft 5B que declare el NSF (el OS los pasa en el registro 134), la RAM propia del reproductor en $5400-$57FF, los
+registros de canales en $5800-$5802 y (1.8) el nivel 0-3 de cada canal en $5810-$5837 para las barras de volumen:
+los 5 de la consola (el cartucho ve pasar las escrituras a $4000-$4017 y lleva envolventes, contadores de longitud,
+el contador lineal del triangulo y los bytes que le quedan al DMC) y los de los chips. Igual que hdl/rtl/mapper_nsf.v
+y hdl/rtl/nsf_niveles.v (comprobado muestra a muestra contra la simulacion del Verilog).
+Mapper 16 con cabecera antigua: los juegos de la 24C01 (en realidad mapper 159, p. ej. Dragon Ball Z: Kyoushuu! Saiya
+Jin, SD Gundam Gaiden) se reconocen solos y arrancan. Para que el OS guarde su partida, la cabecera tiene que decir 159.
+
+Sistemas del cartucho
+---------------------
+EmuDrive esta hecho para el OpenFirmware: entiende como lanza los juegos. Los sistemas de fabrica (Krikzz 1.24,
+vtx 1.25/1.26) usan los RBF de fabrica, que EmuDrive no puede ejecutar: arrancan, pero no lanzan juegos.
+Los .RBF de la SD no se usan: los mappers van programados dentro de EmuDrive.
+
+Probado
+-------
+Nucleo (1.6: NMI con la latencia del ultimo ciclo, cambios del cartucho sincronizados con la imagen): pruebas publicas de blargg (las 16 de instrucciones de la CPU, los tiempos de instruccion, las 8 del sonido,
+los 11 del sprite 0), las del MMC3 y las del MMC5 (bancos de CHR y ExRAM). Cartucho: arranque con la BIOS real, menu del OpenFirmware 1.1.0-nsf3,
+lanzamiento de juegos NROM/UxROM/MMC1/MMC3 y del reproductor NSF, RESET al menu, partida con pila escrita en el
+.img y cargada de nuevo, y la EEPROM del Bandai 16 guardada en la SD (.srm) y cargada de nuevo tras apagar.
+
+Licencia
+--------
+GPL-3.0-or-later (LICENSE). El modelo del cartucho sigue tools/bios/maquina.py del proyecto OpenFirmware
+(GPL-3.0). La BIOS no viene con el programa: es software de Krikzz; se usa la copia de tu propio cartucho.

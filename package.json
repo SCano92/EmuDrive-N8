@@ -1,0 +1,23 @@
+{
+  "name": "emudrive-n8",
+  "productName": "EmuDrive N8",
+  "version": "1.8.0",
+  "description": "Emulador del cartucho EverDrive N8 (clon chino) y la Famicom para probar OpenFirmware sin sacar la microSD",
+  "main": "main.js",
+  "license": "GPL-3.0-or-later",
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^33.4.11",
+    "playwright-core": "^1.65.2"
+  },
+  "author": "SCano92",
+  "homepage": "https://github.com/SCano92/EmuDrive-N8",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SCano92/EmuDrive-N8.git"
+  },
+  "scripts": {
+    "start": "electron .",
+    "empaquetar": "electron-packager . \"EmuDrive N8\" --platform=win32 --arch=x64 --out=dist --overwrite --ignore=\"^/tests\" --ignore=\"^/dist\" --app-copyright=\"GPL-3.0-or-later\""
+  }
+}

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+tests/
+*.img
+*.nes
+*.fds
+*.nsf
+*.rbf
+*.RBF
+N8BIOS*.BIN
+DISKSYS.ROM

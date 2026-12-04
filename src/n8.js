@@ -1,0 +1,368 @@
+// EmuDrive N8 — consola + cartucho EverDrive N8 (clon) con su BIOS real. GPL-3.0-or-later.
+//
+// El cartucho sigue el modelo tools/bios/maquina.py del proyecto OpenFirmware (GPL-3.0):
+//   CPLD  $4400 número de registro, $4401 dato, $4402 modo, $4403 estado / byte de configuración del FPGA.
+//         reg 0 = dato SPI de la SD; reg 2 = control de la SD (bit 1 /CS, bit 2 ráfaga); reg 6 = nCONFIG;
+//         reg 9 bit 0 = BIOS desconectada ($8000-$FFFF = PRG-RAM). La BIOS (flash) se ve en $8000-$FFFF (16 KiB, repetida).
+//   FPGA  modo OS: reg 128 ventana de la SRAM PRG en $4800, reg 129 banco de PRG-RAM en $6000, reg 130 CHR.
+//         Entre el pulso de nCONFIG y $4402 = 3 se está configurando: no contesta nada en $8000-$FFFF.
+//         reg 132/133/134 = PRG, CHR y byte 6 del juego; reg 131 <> $FF: modo juego con ese mapper.
+//   RESET de la consola: el RBF vuelve al modo OS (el OS guarda la partida y enseña el menú).
+'use strict';
+const { CPU } = require('./cpu');
+const { PPU } = require('./ppu');
+const { APU } = require('./apu');
+const { MAPPERS, NOMBRES } = require('./mappers');
+const { F1, N1 } = require('./mappers_f1');
+for (const k in F1) if (!MAPPERS[k]) { MAPPERS[k] = F1[k]; NOMBRES[k] = N1[k]; }
+const { F2, N2 } = require('./mappers_f2');
+for (const k in F2) if (!MAPPERS[k] || k === '206') { MAPPERS[k] = F2[k]; NOMBRES[k] = N2[k]; }
+if (!MAPPERS[155]) { MAPPERS[155] = MAPPERS[1]; NOMBRES[155] = N2[155]; }
+const { F3, N3 } = require('./mappers_f3');
+for (const k in F3) if (!MAPPERS[k]) { MAPPERS[k] = F3[k]; NOMBRES[k] = N3[k]; }
+if (!MAPPERS[220]) { MAPPERS[220] = MAPPERS[4]; NOMBRES[220] = N3[220]; }
+// 31: el reproductor NSF del 107.RBF (nsf4): bancos, chips de sonido (reg 134, bits 2, 4, 5, 6), RAM en $5400
+{ const { NSFX } = require('./nsf_exp'); MAPPERS[31] = c => new NSFX(c); NOMBRES[31] = 'NSF (31)'; }
+
+// ---------------------------------------------------------------- SD en modo SPI (SDHC)
+class SD {
+  constructor(disk) {
+    this.disk = disk; this.cmd = []; this.q = new Uint8Array(1024); this.qr = 0; this.qw = 0;
+    this.idle = true; this.acmd = false; this.app41 = 0; this.modo = null; this.bloque = 0; this.wbuf = null; this.wn = 0;
+    this.lecturas = 0; this.escrituras = 0;
+  }
+  push(b) { if (this.qw >= this.q.length) { const n = new Uint8Array(this.q.length * 2); n.set(this.q); this.q = n; } this.q[this.qw++] = b; }
+  pushA(a) { for (let i = 0; i < a.length; i++) this.push(a[i]); }
+  vacia() { return this.qr >= this.qw; }
+  limpiar() { this.qr = this.qw = 0; }
+  pop() { if (this.qr >= this.qw) return -1; const v = this.q[this.qr++]; if (this.qr === this.qw) this.qr = this.qw = 0; return v; }
+  datos(b) {
+    const s = this.disk ? this.disk.read(b) : null;
+    this.push(0xFF); this.push(0xFF); this.push(0xFE);
+    for (let i = 0; i < 512; i++) this.push(s ? s[i] : 0);
+    this.push(0xAA); this.push(0x55); this.lecturas++;
+  }
+  byte(v, cs) {
+    if (!cs || !this.disk) return 0xFF;
+    if (this.modo === 'w' || this.modo === 'wm') {
+      if (this.wbuf) {
+        if (this.wn >= 1 && this.wn <= 512) this.wbuf[this.wn - 1] = v;
+        if (++this.wn === 515) {
+          this.disk.write(this.bloque, this.wbuf); this.escrituras++;
+          this.wbuf = null; this.bloque++;
+          this.pushA([0x05, 0x00, 0x00, 0xFF]);
+          if (this.modo === 'w') this.modo = null;
+        }
+        return 0xFF;
+      }
+      if (v === 0xFE || (v === 0xFC && this.modo === 'wm')) { this.wbuf = new Uint8Array(512); this.wn = 1; return 0xFF; }
+      if (v === 0xFD && this.modo === 'wm') { this.modo = null; this.pushA([0xFF, 0x00, 0x00, 0xFF]); return 0xFF; }
+    }
+    let r = this.pop(); if (r < 0) r = 0xFF;
+    if (this.modo === 'rm' && this.vacia() && !this.cmd.length && v === 0xFF) { this.datos(this.bloque); this.bloque++; }
+    if (this.cmd.length || (v & 0xC0) === 0x40) {
+      this.cmd.push(v);
+      if (this.cmd.length === 6) { this.orden(); this.cmd = []; }
+    }
+    return r;
+  }
+  orden() {
+    const k = this.cmd, c = k[0] & 0x3F, arg = ((k[1] << 24) | (k[2] << 16) | (k[3] << 8) | k[4]) >>> 0;
+    const acmd = this.acmd; this.acmd = false;
+    const r1 = this.idle ? 1 : 0;
+    if (c === 0 || c === 12 || c === 17 || c === 18) this.limpiar();
+    this.push(0xFF);
+    if (c === 0) { this.idle = true; this.modo = null; this.push(1); }
+    else if (c === 8) this.pushA([1, 0, 0, 1, k[4]]);
+    else if (c === 55) { this.acmd = true; this.push(r1); }
+    else if ((c === 41 && acmd) || c === 1) { if (++this.app41 >= 3) this.idle = false; this.push(this.idle ? 1 : 0); }
+    else if (c === 58) this.pushA([r1, 0xC0, 0xFF, 0x80, 0]);
+    else if (c === 16 || c === 59) this.push(r1);
+    else if (c === 9 || c === 10) {
+      // CSD v2 con el tamaño de la imagen (C_SIZE en unidades de 512 KiB)
+      const cs = Math.max(1, Math.floor((this.disk.sectors || 0x10000) / 1024)) - 1;
+      const csd = [0x40, 0x0E, 0x00, 0x32, 0x5B, 0x59, 0x00, (cs >> 16) & 0x3F, (cs >> 8) & 0xFF, cs & 0xFF, 0x7F, 0x80, 0x0A, 0x40, 0x00, 0x01];
+      if (c === 10) for (let i = 0; i < 16; i++) csd[i] = [0x03, 0x45, 0x4D, 0x4E, 0x38, 0x45, 0x4D, 0x55, 0x10, 0, 0, 0, 1, 0x01, 0x6A, 0x01][i];
+      this.pushA([0, 0xFF, 0xFE]); this.pushA(csd); this.pushA([0xAA, 0x55]);
+    }
+    else if (c === 17) { this.push(0); this.datos(arg); }
+    else if (c === 18) { this.bloque = arg; this.push(0); this.datos(this.bloque); this.bloque++; this.modo = 'rm'; }
+    else if (c === 12) { this.modo = null; this.pushA([0xFF, 0, 0xFF]); }
+    else if (c === 24) { this.bloque = arg; this.modo = 'w'; this.push(0); }
+    else if (c === 25) { this.bloque = arg; this.modo = 'wm'; this.push(0); }
+    else this.push(0x04 | (this.idle ? 1 : 0));
+  }
+}
+
+const REGIONES = {
+  // reloj de la CPU (Hz) y cuadros por segundo
+  ntsc: { cpu: 1789773, fps: 60.0988 },
+  dendy: { cpu: 1773448, fps: 50.0070 },
+};
+
+class N8 {
+  constructor() {
+    this.ram = new Uint8Array(0x800);
+    this.prgram = new Uint8Array(0x20000);
+    this.prgrom = new Uint8Array(0x80000);
+    this.chr = new Uint8Array(0x80000);
+    this.ciram = new Uint8Array(0x1000);
+    this.bios = null;
+    this.disk = null; this.sd = new SD(null);
+    this.cpld = new Uint8Array(256); this.sel = 0; this.m4402 = -1;
+    this.fpga = new Uint8Array(256); this.configurando = false; this.cfgBytes = 0; this.ultimoSpi = 0xFF;
+    this.mapper = null; this.mapperNum = 0xFF; this.sinMapper = null;
+    this.pads = [0, 0]; this.padSr = [0, 0]; this.strobe = 0; this.mic = false;
+    this.modo = 'nes';                 // 'nes' | 'famicom' | 'dendy'
+    this.expAudio = false;             // sonido de expansión del cartucho
+    this.expVol = 1;
+    this.cpu = new CPU(this);
+    this.ppu = new PPU(this);
+    this.apu = new APU(this);
+    this.ppuCyc = 0;                   // ciclos de CPU que ya corrieron la PPU y la APU
+    this.dots = 0;                     // puntos de PPU desde el encendido (para el filtro A12 del MMC3)
+    this.on = false;
+    this.onEvento = null;              // (tipo, dato): 'juego', 'menu', 'sin_mapper', 'cuelgue'
+    this.setModo('nes');
+  }
+
+  // ------------------------------------------------------------------ configuración
+  setModo(m) {
+    this.modo = m;
+    const r = m === 'dendy' ? 'dendy' : 'ntsc';
+    this.region = r; this.ppu.setRegion(r); this.apu.setClock(REGIONES[r].cpu);
+    this.fps = REGIONES[r].fps;
+    this.aplicarExp();
+  }
+  setExp(on) { this.expAudio = on; this.aplicarExp(); }
+  aplicarExp() {
+    const m = this.mapper;
+    this.apu.exp = (this.expAudio && m && m.audio !== undefined && m.needsClock) ? () => m.audio() : null;
+    this.apu.expGain = this.expVol;
+  }
+  setBios(b) {
+    if (b.length === 0x8000) b = b.subarray(0x4000);
+    if (b.length !== 0x4000) throw new Error('La BIOS debe medir 16 o 32 KiB');
+    this.bios = new Uint8Array(b);
+  }
+  montar(disk) { this.disk = disk; this.sd = new SD(disk); }
+  desmontar() { this.disk = null; this.sd = new SD(null); }
+
+  // ------------------------------------------------------------------ encendido / reset
+  encender() {
+    this.ram.fill(0); this.cpld.fill(0); this.fpga.fill(0); this.sel = 0; this.m4402 = -1;
+    this.prgram.fill(0); this.ciram.fill(0);
+    // EEPROM serie del Bandai (16/157/159): vive en la FPGA, sobrevive al RESET y se pierde al apagar
+    this.eeprom = { main: new Uint8Array(256), x: new Uint8Array(128) }; this.eepVivo = false;
+    this.configurando = false; this.mapper = null; this.mapperNum = 0xFF; this.sinMapper = null;
+    this.sd = new SD(this.disk);
+    this.ppu.power(); this.apu.power(); this.cpu.irqLine = 0; this.cpu.nmiPrev = false;
+    this.ppu.line = this.ppu.lines - 1; this.ppu.dot = this.desfase !== undefined ? this.desfase : 339;   // fase CPU/PPU al encender
+    this.ppuCyc = this.cpu.cycles = 0; this.dots = 0;
+    this.on = true;
+    this.cpu.power();
+  }
+  apagar() { this.on = false; }
+  // RESET de la consola. Corto: el RBF vuelve al menú, salvo los multicartuchos que cambian de juego con cada RESET
+  // (mapper 60). Largo (`largo` = true): siempre al menú, como mantener el botón en el OpenFirmware.
+  reset(largo) {
+    if (!this.on) return;
+    if (!largo && this.mapper && this.mapper.resetJuego && this.mapper.resetJuego()) {
+      this.cpu.irqLine = 0; this.ppu.reset(); this.apu.reset(); this.cpu.reset(); return;
+    }
+    this.mapper = null; this.mapperNum = 0xFF; this.sinMapper = null; this.aplicarExp();
+    this.cpu.irqLine = 0;
+    this.ppu.reset(); this.apu.reset();
+    this.cpu.reset();
+    this.evento('menu');
+  }
+  evento(t, d) { if (this.onEvento) this.onEvento(t, d); }
+
+  // ------------------------------------------------------------------ tiempo
+  // Pone la PPU, la APU y los relojes del mapper al día hasta el ciclo `hasta` de la CPU.
+  sync(hasta) {
+    const ppu = this.ppu, apu = this.apu, m = this.mapper, mc = m && m.needsClock;
+    while (this.ppuCyc < hasta) {
+      ppu.tick(); ppu.tick(); ppu.tick(); this.dots += 3;
+      apu.run(1);
+      if (mc) m.cpuClock();
+      this.ppuCyc++;
+    }
+  }
+  cycles() { return this.cpu.cycles; }
+  ppuTime() { return this.dots; }
+  // un cuadro (hasta el principio del siguiente VBlank)
+  runFrame() {
+    if (!this.on) return;
+    const cpu = this.cpu, ppu = this.ppu;
+    ppu.frameDone = false;
+    const lim = cpu.cycles + 40000;
+    while (!ppu.frameDone && cpu.cycles < lim) {
+      cpu.step();
+      this.sync(cpu.cycles);
+    }
+  }
+
+  // ------------------------------------------------------------------ interrupciones (de la PPU, APU y mapper)
+  nmi(level) { this.cpu.setNmi(level, this.ppuCyc); }
+  irq(level) { if (level) this.cpu.irqLine |= 1; else this.cpu.irqLine &= ~1; }
+  irqMapper(level) { if (level) this.cpu.irqLine |= 4; else this.cpu.irqLine &= ~4; }
+  dmcRead(a) { this.cpu.stall += 4; return this.read(a); }
+  onJam(op, pc) { this.evento('cuelgue', { op, pc }); }
+
+  // ------------------------------------------------------------------ bus de la PPU
+  chrRead(a) {
+    if (this.mapper) return this.mapper.chrRead(a);
+    return this.chr[this.chrDir(a)];
+  }
+  chrWrite(a, v) {
+    if (this.mapper) { this.mapper.chrWrite(a, v); return; }
+    this.chr[this.chrDir(a)] = v;
+  }
+  chrDir(a) { let b = this.fpga[130] & 0x7F; if (!(a & 0x1000)) b = (b - 1) & 0x7F; return (b << 12) | (a & 0xFFF); }
+  ntRead(a) { if (this.mapper) return this.mapper.ntRead(a); return this.ciram[a & 0x7FF]; }
+  // búsquedas del fondo durante el dibujo (el MMC5 las distingue)
+  ntFetch(a) { if (this.mapper) return this.mapper.ntFetch ? this.mapper.ntFetch(a) : this.mapper.ntRead(a); return this.ciram[a & 0x7FF]; }
+  atFetch(a) { if (this.mapper) return this.mapper.atFetch ? this.mapper.atFetch(a) : this.mapper.ntRead(a); return this.ciram[a & 0x7FF]; }
+  chrReadSp(a) { if (this.mapper) return this.mapper.chrReadSp ? this.mapper.chrReadSp(a) : this.mapper.chrRead(a); return this.chr[this.chrDir(a)]; }
+  scanline(l) { if (this.mapper && this.mapper.scanline) this.mapper.scanline(l, this.ppu.rendering()); }
+  ntWrite(a, v) { if (this.mapper) { this.mapper.ntWrite(a, v); return; } this.ciram[a & 0x7FF] = v; }
+  a12(a) { if (this.mapper) this.mapper.a12(a); }
+
+  // ------------------------------------------------------------------ bus de la CPU
+  read(a) {
+    if (a < 0x2000) return this.ram[a & 0x7FF];
+    if (a < 0x4000) { this.sync(this.cpu.cycles - 1); return this.ppu.readReg(a); }
+    if (a < 0x4020) {
+      if (a === 0x4015) { this.sync(this.cpu.cycles - 1); return this.apu.read4015(); }
+      if (a === 0x4016 || a === 0x4017) {
+        const k = a & 1; let v;
+        if (this.strobe) v = this.pads[k] >> 7 & 1;
+        else { v = (this.padSr[k] >> 7) & 1; this.padSr[k] = ((this.padSr[k] << 1) | 1) & 0xFF; }
+        if (k === 0 && this.mic && this.modo === 'famicom') v |= 4;
+        if (this.mapper && this.mapper.espia) this.mapper.espia(a, v, false);
+        return v | 0x40;
+      }
+      return 0x40;
+    }
+    if (this.mapper) { if (a < 0x8000) this.sync(this.cpu.cycles - 1); return this.mapper.read(a); }
+    return this.readCart(a);
+  }
+  write(a, v) {
+    if (a < 0x2000) { this.ram[a & 0x7FF] = v; return; }
+    if (a < 0x4000) { this.sync(this.cpu.cycles - 1); this.ppu.writeReg(a, v); return; }
+    if (a < 0x4020) {
+      // el cartucho ve pasar las escrituras del sonido de la consola (el reproductor NSF del 107.RBF las copia)
+      if (this.mapper && this.mapper.espiaApu) { this.sync(this.cpu.cycles - 1); this.mapper.espiaApu(a, v); }
+      if (a === 0x4014) {
+        this.sync(this.cpu.cycles - 1);
+        const b = v << 8;
+        for (let i = 0; i < 256; i++) this.ppu.writeReg(4, this.read(b | i));
+        this.cpu.cycles += 513 + (this.cpu.cycles & 1);
+        return;
+      }
+      if (a === 0x4016) {
+        if (this.mapper && this.mapper.espia) this.mapper.espia(a, v, true);
+        this.strobe = v & 1;
+        if (this.strobe) { this.padSr[0] = this.pads[0]; this.padSr[1] = this.pads[1]; }
+        return;
+      }
+      this.sync(this.cpu.cycles - 1);
+      this.apu.write(a, v);
+      return;
+    }
+    // el chip del cartucho ve la escritura en su ciclo: antes se ponen al día la PPU, la APU y el reloj del mapper
+    // (si no, un cambio de banco o de scroll a mitad de pantalla se vería unos píxeles antes de tiempo)
+    if (this.mapper) { this.sync(this.cpu.cycles - 1); this.mapper.write(a, v); return; }
+    this.writeCart(a, v);
+  }
+
+  // ------------------------------------------------------------------ cartucho en modo OS / configuración
+  biosOff() { return this.cpld[9] & 1; }
+  cs() { return !(this.cpld[2] & 2); }
+  spi(v) { this.ultimoSpi = this.sd.byte(v, this.cs()); return this.ultimoSpi; }
+  readCart(a) {
+    if (a >= 0x4400 && a <= 0x45FF) return this.ioRd(a);
+    if (a >= 0x4800 && a < 0x5000) return this.prgrom[((this.fpga[128] << 11) | (a & 0x7FF)) & 0x7FFFF];
+    if (a >= 0x6000 && a < 0x8000) return this.prgram[((this.fpga[129] & 0x0F) << 13) | (a & 0x1FFF)];
+    if (a >= 0x5400 && a < 0x5600) return this.eepRd(a);
+    if (a >= 0x8000) {
+      if (!this.biosOff()) return this.bios ? this.bios[a & 0x3FFF] : 0xFF;
+      if (this.configurando) return 0xFF;
+      return this.prgram[0x18000 | (a & 0x7FFF)];
+    }
+    return a >> 8;
+  }
+  writeCart(a, v) {
+    if (a >= 0x4400 && a <= 0x45FF) { this.ioWr(a, v); return; }
+    if (a >= 0x4800 && a < 0x5000) { this.prgrom[((this.fpga[128] << 11) | (a & 0x7FF)) & 0x7FFFF] = v; return; }
+    if (a >= 0x6000 && a < 0x8000) { this.prgram[((this.fpga[129] & 0x0F) << 13) | (a & 0x1FFF)] = v; return; }
+    if (a >= 0x5400 && a < 0x5600) { this.eepWr(a, v); return; }
+    if (a >= 0x8000 && this.biosOff() && !this.configurando) this.prgram[0x18000 | (a & 0x7FFF)] = v;
+    // con la BIOS conectada, las escrituras en $8000-$FFFF serían órdenes a la flash: se ignoran
+  }
+  // Ventana del OS sobre la EEPROM (mapper_bandaifcg.v): $5400-$54FF la principal, $5500-$557F la del Datach,
+  // $5580-$55FF la firma $A5. Hasta que el OS escribe en ella tras encender, bus abierto (como el FPGA sin el RBF).
+  eepRd(a) {
+    if (!this.eepVivo) return a >> 8;
+    if (a < 0x5500) return this.eeprom.main[a & 0xFF];
+    return (a & 0x80) ? 0xA5 : this.eeprom.x[a & 0x7F];
+  }
+  eepWr(a, v) {
+    this.eepVivo = true;
+    if (a < 0x5500) this.eeprom.main[a & 0xFF] = v; else if (!(a & 0x80)) this.eeprom.x[a & 0x7F] = v;
+  }
+  ioRd(a) {
+    const p = a & 3;
+    if (p === 1) {
+      if (this.sel === 0) return (this.cpld[2] & 4) ? this.spi(0xFF) : this.ultimoSpi;
+      if (this.sel === 1) return 0;
+      if (this.sel < 128) return this.cpld[this.sel];
+      return 0xFF;
+    }
+    if (p === 3) return 0x01;
+    return 0xFF;
+  }
+  ioWr(a, v) {
+    const p = a & 3;
+    if (p === 0) this.sel = v;
+    else if (p === 1) {
+      if (this.sel === 0) this.spi(v);
+      else if (this.sel === 1) { /* USB: nada */ }
+      else if (this.sel < 128) {
+        const ant = this.cpld[this.sel]; this.cpld[this.sel] = v;
+        if (this.sel === 6 && ant === 0 && v === 1) { this.configurando = true; this.cfgBytes = 0; }
+      } else {
+        this.fpga[this.sel] = v;
+        if (this.sel === 131 && v !== 0xFF) this.entrarJuego(v);
+        if (this.sel === 137) { this.expVol = (v & 15) / 4; this.apu.expGain = this.expVol; }
+      }
+    } else if (p === 2) {
+      if (this.configurando && this.m4402 === 5 && v === 3) {
+        this.configurando = false; this.fpga.fill(0); this.mapper = null;
+      }
+      this.m4402 = v;
+    } else this.cfgBytes++;
+  }
+  entrarJuego(m) {
+    const prgSize = ((this.fpga[132] & 0x1F) + 1) * 0x4000;
+    const chrRam = this.fpga[133] === 0xFF;
+    const chrSize = chrRam ? 0x8000 : ((this.fpga[133] & 0x3F) + 1) * 0x2000;
+    const f = MAPPERS[m];
+    this.mapperNum = m;
+    if (!f) { this.sinMapper = m; this.evento('sin_mapper', m); this.mapper = new (require('./mappers').Mapper)(this.ctx(prgSize, chrSize, chrRam)); this.on = false; return; }
+    this.mapper = f(this.ctx(prgSize, chrSize, chrRam));
+    this.aplicarExp();
+    this.evento('juego', { mapper: m, nombre: NOMBRES[m] });
+  }
+  ctx(prgSize, chrSize, chrRam) {
+    const self = this;
+    return {
+      prg: this.prgrom, chr: this.chr, wram: this.prgram, ciram: this.ciram,
+      prgSize, chrSize, chrRam, cfg: this.fpga[134], eeprom: this.eeprom, modo: () => self.modo,
+      irq: l => self.irqMapper(l), cycles: () => self.cpu.cycles, ppuTime: () => self.dots, ppu: this.ppu,
+    };
+  }
+}
+
+module.exports = { N8, SD, REGIONES };
