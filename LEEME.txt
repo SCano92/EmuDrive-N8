@@ -1,4 +1,4 @@
-EmuDrive N8 1.8
+EmuDrive N8 1.9
 ===============
 
 Emulador del cartucho EverDrive N8 (clon) para Windows. Arranca con TU BIOS, lee la imagen (.img) de tu microSD
@@ -31,6 +31,21 @@ de modo y al apagar y encender. No hace falta ser administrador y no se toca la 
     hasta que la vuelvas a meter.
   - EmuDrive no borra nada de la tarjeta.
   - En la SD virtual los archivos nunca estan fragmentados: un fallo de "RBF fragmentado" de la tarjeta real no se ve.
+    Por eso (1.9), al montar la unidad de la tarjeta, EmuDrive revisa los archivos que el cartucho lee de un tiron
+    (EDFC\OS.BIN y EDFC\MAPS\*.RBF) y avisa si alguno esta en trozos. Ver "Archivos en trozos".
+
+Archivos en trozos (Herramientas -> Revisar la microSD)
+-------------------------------------------------------
+La BIOS y el OS leen EDFC\OS.BIN y EDFC\MAPS\*.RBF de un tiron: si al copiarlos Windows los dejo en trozos
+(pasa al reemplazar archivos en una tarjeta usada), la consola falla con "RBF fragmentado en la SD" o pantalla negra.
+EmuDrive lo revisa solo al montar la unidad y, a mano, en Herramientas -> Revisar la microSD. Si hay trozos, ofrece
+juntarlos sin formatear: usa la desfragmentacion de Windows (el propio Windows mueve los datos y cambia la FAT),
+solo toca los archivos que estan en trozos y solo los mueve a un hueco libre donde quepan enteros.
+  - Windows pide permiso de administrador para juntarlos (revisar no lo pide).
+  - Si la tarjeta esta montada, EmuDrive la desmonta (guardando la partida) y la vuelve a montar al terminar.
+  - Si no hay un hueco libre del tamano del archivo, avisa: libera espacio o formatea y copia EDFC la primera.
+  - Antes de juntar, haz una copia de EDFC\SAVE (tus partidas).
+  - Solo en Windows y solo con la unidad de la tarjeta (E:\, F:\...), no con una carpeta del PC.
 
 Como hacer un .img de tu microSD (si prefieres imagen): con Win32 Disk Imager, "Read" de la tarjeta a un archivo.
 Trabaja con una COPIA: EmuDrive escribe en el .img igual que en la tarjeta real.

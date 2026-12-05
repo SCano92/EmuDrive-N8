@@ -3,6 +3,7 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const tarjeta = require('./src/tarjeta');
 
 let win = null, estado = {}, saliendo = false;
 const DATOS = () => app.getPath('userData');
@@ -85,6 +86,9 @@ function menu() {
     { label: 'Controles', submenu: [
       { label: 'Configurar los mandos…', accelerator: 'CmdOrCtrl+K', click: () => enviar('controles') },
     ] },
+    ...(process.platform === 'win32' ? [{ label: 'Herramientas', submenu: [
+      { label: 'Revisar la microSD (archivos en trozos)…', click: () => enviar('tarjeta') },
+    ] }] : []),
     { label: 'Ayuda', submenu: [
       { label: 'Teclas y uso', accelerator: 'F1', click: () => enviar('ayuda') },
       { label: 'Acerca de EmuDrive N8', click: () => enviar('acerca') },
@@ -130,6 +134,11 @@ ipcMain.handle('datos', () => DATOS());
 ipcMain.handle('pedir-bios', () => elegirBios());
 ipcMain.handle('pedir-imagen', () => elegirImagen());
 ipcMain.handle('pedir-carpeta', () => elegirCarpeta());
+ipcMain.handle('tarjeta', (e, modo, letra) => tarjeta.correr(modo, letra));
+ipcMain.handle('pedir-unidad', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Elegir la unidad de la microSD (por ejemplo E:\\)', properties: ['openDirectory'] });
+  return r.canceled ? '' : r.filePaths[0];
+});
 ipcMain.handle('pregunta', async (e, opts) => (await dialog.showMessageBox(win, opts)).response);
 
 app.whenReady().then(crearVentana);

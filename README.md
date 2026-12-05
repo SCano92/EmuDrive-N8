@@ -33,6 +33,11 @@ Las partidas se guardan en la tarjeta como en el cartucho real.
 
 Todo lo demás (mandos, modos NES/Famicom/Dendy, vídeo, mappers) está en [LEEME.txt](LEEME.txt).
 
+**Archivos en trozos:** el cartucho lee `EDFC\OS.BIN` y los `.RBF` de un tirón, así que si están fragmentados en la
+tarjeta falla («RBF fragmentado en la SD»). Al montar la unidad de la tarjeta, EmuDrive lo revisa y ofrece juntarlos
+sin formatear, con la desfragmentación de Windows (pide permiso de administrador). También en
+*Herramientas → Revisar la microSD*.
+
 **Desde el código** (con Node.js, versión LTS actual):
 
 ```
@@ -100,7 +105,9 @@ menu. Saves are written to the card like on the real cartridge.
 ### Using it
 
 **Windows:** download the `.zip` from [Releases](https://github.com/SCano92/EmuDrive-N8/releases), unzip it and run
-`EmuDrive N8.exe` (no installer). File → Choose BIOS, then File → Mount drive or folder (or Mount image). The rest is
+`EmuDrive N8.exe` (no installer). File → Choose BIOS, then File → Mount drive or folder (or Mount image). When you
+mount the card's drive, EmuDrive checks that `EDFC\OS.BIN` and the `.RBF` files are not fragmented (the cartridge
+reads them in one go) and can defragment them with Windows' own defragmentation API (admin prompt). The rest is
 in [LEEME.txt](LEEME.txt) (Spanish). From source: `npm install`, `npm start`, `npm run empaquetar`.
 
 ### Accuracy

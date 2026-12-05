@@ -6,6 +6,7 @@ const path = require('path');
 const { N8 } = require('../src/n8');
 const { Disco } = require('../src/disco');
 const { DiscoCarpeta } = require('../src/carpeta');
+let revisando = false, sinRevisar = false;   // revisarTarjeta
 const PAL = require('../src/paleta');
 const { NOMBRES } = require('../src/mappers');
 
@@ -128,6 +129,57 @@ function montar(ruta) {
   pausa = false;
   portada(); guardarAjustes();
   if (!esDir || fs.existsSync(path.join(ruta, 'EDFC'))) aviso(esDir ? `Montada ${rutaCorta()} (${disco.archivos} archivos). Los cambios se copian a la tarjeta al desmontar.` : 'microSD montada: ' + path.basename(ruta));
+  if (esDir && process.platform === 'win32' && path.parse(ruta).root === ruta && !sinRevisar) setTimeout(() => revisarTarjeta(true), 1500);
+  sinRevisar = false;
+}
+
+// ------------------------------------------------------------------ archivos en trozos en la microSD real
+// La BIOS y el OS leen EDFC/OS.BIN y EDFC/MAPS/*.RBF de un tirón: si están en trozos, el cartucho falla («RBF
+// fragmentado en la SD») aunque en EmuDrive todo vaya bien (su SD virtual nunca tiene trozos). Al montar una unidad
+// se revisa sola (auto: solo avisa si hay algo); el menú Herramientas lo hace a mano. Juntar: src/tarjeta.js.
+async function revisarTarjeta(auto) {
+  if (revisando) return;
+  let raiz = disco && disco.carpeta && path.parse(rutaImg).root === rutaImg ? rutaImg : '';
+  if (!raiz) {
+    if (auto) return;
+    raiz = await ipcRenderer.invoke('pedir-unidad');
+    if (!raiz) return;
+    if (path.parse(raiz).root !== raiz) { aviso('Elige la unidad de la microSD (por ejemplo <b>E:\\</b>), no una carpeta: esto solo sirve para la tarjeta.', true); return; }
+  }
+  revisando = true;
+  try {
+    const letra = raiz[0];
+    if (!auto) aviso('Revisando ' + raiz + '…', false, 0);
+    const r = await ipcRenderer.invoke('tarjeta', 'revisar', letra);
+    if (r.error) { if (!auto) aviso(r.error, true, 0); return; }
+    const mal = r.archivos.filter(a => a.estado !== 'bien');
+    if (!mal.length) { if (!auto) aviso(`${raiz}: los ${r.archivos.length} archivos que el cartucho lee de un tirón están seguidos.`); return; }
+    const lista = mal.map(a => '  ' + a.archivo + ': ' + (a.estado.startsWith('error') ? a.estado : a.trozos + ' trozos')).join('\n');
+    const resp = await ipcRenderer.invoke('pregunta', { type: 'warning', title: 'EmuDrive N8',
+      message: `En ${raiz} hay archivos en trozos`,
+      detail: lista + '\n\nEl cartucho los lee de un tirón: en la consola fallarán («RBF fragmentado en la SD» o pantalla negra), ' +
+        'aunque en EmuDrive vayan bien.\n\nEmuDrive puede juntarlos con la desfragmentación de Windows, sin formatear. ' +
+        'Windows pedirá permiso de administrador. Antes, haz una copia de EDFC\\SAVE (tus partidas).' +
+        (disco && rutaImg === raiz ? '\n\nLa tarjeta se desmonta (guardando la partida) y se vuelve a montar al terminar.' : ''),
+      buttons: ['Juntarlos', 'Ahora no'], defaultId: 0, cancelId: 1 });
+    if (resp !== 0) return;
+    const estabaMontada = !!disco && rutaImg === raiz;
+    if (estabaMontada && !desmontar(true)) return;
+    aviso('Juntando los archivos… acepta el permiso de administrador que pide Windows.', false, 0);
+    const j = await ipcRenderer.invoke('tarjeta', 'juntar', letra);
+    if (estabaMontada) { sinRevisar = true; montar(raiz); }
+    if (j.error) aviso(j.error, true, 0);
+    else {
+      const t = x => j.archivos.filter(a => a.estado === x).map(a => a.archivo);
+      const junto = t('junto'), hueco = t('sin_hueco'), siguen = t('trozos');
+      const errores = j.archivos.filter(a => a.estado.startsWith('error')).map(a => a.archivo + ' (' + a.estado.slice(7) + ')');
+      let html = junto.length ? `Juntados: <b>${junto.join(', ')}</b>.` : 'No se juntó ninguno.';
+      if (hueco.length) html += `<br>Sin un hueco libre donde quepan seguidos: <b>${hueco.join(', ')}</b>. Libera espacio en la tarjeta o formatéala y copia EDFC la primera.`;
+      if (siguen.length) html += `<br>Siguen en trozos: <b>${siguen.join(', ')}</b>.`;
+      if (errores.length) html += `<br>Errores: ${errores.join('; ')}.`;
+      aviso(html, !!(hueco.length || siguen.length || errores.length), 0);
+    }
+  } finally { revisando = false; }
 }
 function cicloEncendido() {
   if (!disco && !soloBios) return;
@@ -371,7 +423,7 @@ Las partidas se guardan solas en el .img: al desmontar, cambiar de modo o cerrar
 <tr><td>Micrófono</td><td>mantener <kbd>${nombreTecla(A.mic)}</kbd> (modo Famicom)</td></tr>
 <tr><td>Pantalla completa</td><td><kbd>F11</kbd></td></tr>
 </table>`;
-const ACERCA = () => `<h2>EmuDrive N8 1.8</h2>
+const ACERCA = () => `<h2>EmuDrive N8 1.9</h2>
 <p>Emulador del cartucho EverDrive N8 (clon) con tu BIOS, el OS y los juegos de una imagen de microSD.</p>
 <p>Modos: <b>NES</b> (NTSC 60 Hz, sin sonido del cartucho), <b>Famicom</b> (NTSC 60 Hz, con sonido del cartucho y micrófono) y
 <b>Dendy / famiclón</b> (50 Hz con los tiempos del Dendy).</p>
@@ -390,6 +442,7 @@ ipcRenderer.on('accion', (e, acc, d) => {
   iniciarAudio(); if (actx && actx.state !== 'running') actx.resume();
   switch (acc) {
     case 'montar': if (fs.existsSync(d)) montar(d); else aviso('No encuentro ' + d, true); break;
+    case 'tarjeta': revisarTarjeta(false); break;
     case 'desmontar': desmontar(); break;
     case 'reset': case 'resetLargo':
       if (!disco && !soloBios) break;
