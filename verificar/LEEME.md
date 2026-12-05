@@ -1,0 +1,18 @@
+# verificar
+
+Compara EmuDrive con el Verilog del [OpenFirmware](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion):
+
+- **Mappers** (`tb.v` / `js_mapper.js`): la misma secuencia de escrituras al azar en el Verilog (iverilog) y en EmuDrive;
+  después de cada una, los bancos de PRG y CHR y el espejado tienen que coincidir.
+- **Sonido** (`tb_fm.v`, `tb_fds.v`, `tb_nsf.v` / `js_sonido.js`): VRC7, FDS y los niveles del reproductor NSF, muestra a muestra.
+- **Cobertura**: los mappers que el OpenFirmware manda a algún RBF (`hdl/tools/gen_maprout.py`) y EmuDrive no tiene.
+
+No comprueba los tiempos finos entre la CPU y la PPU, solo la lógica.
+
+```
+python3 verificar/comparar.py --of RUTA_DEL_OPENFIRMWARE --informe informe.md
+```
+
+Necesita python3, node e iverilog. Sale con 1 si algo no coincide. En GitHub lo corre
+`.github/workflows/verificar.yml` cada lunes (y con **Actions → Verificar contra el OpenFirmware → Run workflow**):
+si hay diferencias abre un issue, y lo cierra cuando todo vuelve a coincidir.

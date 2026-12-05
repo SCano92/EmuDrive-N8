@@ -1,0 +1,85 @@
+# Compara EmuDrive con el Verilog del OpenFirmware (verificar/comparar.py) una vez por semana y cuando se pulsa
+# "Run workflow" en la pestaña Actions. Si algo no coincide, abre o actualiza un issue; si vuelve a coincidir, lo cierra.
+name: Verificar contra el OpenFirmware
+
+on:
+  schedule:
+    - cron: '17 12 * * 1'          # lunes, 12:17 UTC (7:17 en Colombia)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TITULO: 'EmuDrive no coincide con el OpenFirmware'
+    steps:
+      - name: EmuDrive
+        uses: actions/checkout@v4
+
+      - name: OpenFirmware (LuiskAycardi, main)
+        uses: actions/checkout@v4
+        with:
+          repository: LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion
+          ref: main
+          path: of-main
+
+      # Mientras la pull request del reproductor NSF no esté fusionada, el 107.RBF solo está en el fork.
+      # Cuando se fusione (o si borras la rama), quita este paso y el de "Comparar con el fork".
+      - name: OpenFirmware (fork SCano92, rama reproductor-nfs)
+        id: fork
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          repository: SCano92/OpenFirmware-EverDrive-N8-ChinaVersion
+          ref: reproductor-nfs
+          path: of-fork
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalar iverilog
+        run: sudo apt-get update -q && sudo apt-get install -y -q iverilog
+
+      - name: Comparar con el OpenFirmware principal
+        run: |
+          python3 verificar/comparar.py --of of-main --informe informe-1.md \
+            --titulo "OpenFirmware de LuiskAycardi (main, $(git -C of-main rev-parse --short HEAD))" || echo 1 >> fallos
+
+      - name: Comparar con el fork
+        if: steps.fork.outcome == 'success'
+        run: |
+          python3 verificar/comparar.py --of of-fork --informe informe-2.md \
+            --titulo "Fork SCano92 (reproductor-nfs, $(git -C of-fork rev-parse --short HEAD))" || echo 1 >> fallos
+
+      - name: Abrir, actualizar o cerrar el issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "Comparación automática del $(date -u '+%Y-%m-%d %H:%M') UTC ([ver la ejecución]($RUN))."
+            echo
+            cat informe-*.md
+            echo
+            echo "_Lo escribe .github/workflows/verificar.yml. Cuando EmuDrive vuelva a coincidir, se cierra solo._"
+          } > cuerpo.md
+          num=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$TITULO\" in:title" --json number --jq '.[0].number // empty')
+          if [ -f fallos ]; then
+            if [ -n "$num" ]; then
+              gh issue edit "$num" -R "$GITHUB_REPOSITORY" --body-file cuerpo.md
+              gh issue comment "$num" -R "$GITHUB_REPOSITORY" --body "Sigue habiendo diferencias ($RUN). El texto del issue está actualizado."
+            else
+              gh issue create -R "$GITHUB_REPOSITORY" --title "$TITULO" --body-file cuerpo.md
+            fi
+            echo "::error::EmuDrive no coincide con el OpenFirmware: mira el issue."
+            exit 1
+          elif [ -n "$num" ]; then
+            gh issue comment "$num" -R "$GITHUB_REPOSITORY" --body-file cuerpo.md
+            gh issue close "$num" -R "$GITHUB_REPOSITORY" --comment "Todo coincide otra vez."
+          fi

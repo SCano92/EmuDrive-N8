@@ -74,6 +74,9 @@ simulación del circuito. Pruebas públicas de la comunidad NES (blargg) que se 
 Lo que falla son tiempos de uno o pocos ciclos entre la CPU y la PPU: solo afecta a efectos de pantalla muy al
 límite. Mejorarlo está previsto para próximas versiones. **La prueba final siempre es en la consola.**
 
+Cada lunes, GitHub compara automáticamente los mappers y el sonido de EmuDrive con el Verilog de la última versión del
+OpenFirmware ([verificar](verificar/LEEME.md)); si algo deja de coincidir, abre un issue en este repositorio.
+
 ## Licencia
 
 GPL-3.0-or-later ([LICENSE](LICENSE)).
