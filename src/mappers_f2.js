@@ -598,6 +598,7 @@ class BandaiFCG extends Base {
 const SCR = [0, 3, 1, 5, 6, 7, 2, 4];       // 182 y 114: selección barajada
 const T215A = { 1: [3, 2, 0, 4, 1, 5, 6, 7], 3: [5, 0, 1, 2, 3, 7, 6, 4], 4: [3, 1, 0, 5, 2, 4, 6, 7] };
 const T215R = { 1: [0, 2, 6, 1, 7, 3, 4, 5], 2: [0, 5, 4, 1, 7, 2, 6, 3], 3: [0, 6, 3, 7, 5, 2, 4, 1], 4: [0, 2, 5, 3, 6, 1, 7, 4] };
+const LUT208 = Uint8Array.from([0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x49, 0x19, 0x09, 0x59, 0x49, 0x19, 0x09, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x51, 0x41, 0x11, 0x01, 0x51, 0x41, 0x11, 0x01, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x49, 0x19, 0x09, 0x59, 0x49, 0x19, 0x09, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x51, 0x41, 0x11, 0x01, 0x51, 0x41, 0x11, 0x01, 0x00, 0x10, 0x40, 0x50, 0x00, 0x10, 0x40, 0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x18, 0x48, 0x58, 0x08, 0x18, 0x48, 0x58, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x40, 0x50, 0x00, 0x10, 0x40, 0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x18, 0x48, 0x58, 0x08, 0x18, 0x48, 0x58, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x58, 0x48, 0x18, 0x08, 0x58, 0x48, 0x18, 0x08, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x50, 0x40, 0x10, 0x00, 0x50, 0x40, 0x10, 0x00, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x58, 0x48, 0x18, 0x08, 0x58, 0x48, 0x18, 0x08, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x50, 0x40, 0x10, 0x00, 0x50, 0x40, 0x10, 0x00, 0x01, 0x11, 0x41, 0x51, 0x01, 0x11, 0x41, 0x51, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x19, 0x49, 0x59, 0x09, 0x19, 0x49, 0x59, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x11, 0x41, 0x51, 0x01, 0x11, 0x41, 0x51, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x19, 0x49, 0x59, 0x09, 0x19, 0x49, 0x59, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);   // protección del 208 (Verilog: lut208)
 class MMC3X extends Base {
   constructor(c, id) {
     super(c, id);
@@ -607,10 +608,19 @@ class MMC3X extends Base {
     this.er0 = 0; this.er1 = 0; this.er2 = 0; this.pp219 = [0x3C, 0x3D, 0x3E, 0x3F]; this.cc219 = [0, 1, 2, 3, 4, 5, 6, 7];
     this.x114 = 0; this.s114 = false; this.e121 = [0, 0, 0, 0x80, 0, 0, 0, 0]; this.x215a = 0; this.x215b = 3; this.x215c = 0;
     this.l165 = [0, 0];
+    this.x208 = 0x11; this.i208 = 0; this.p208 = [0, 0, 0, 0]; this.u208 = -1e9;   // 208 (1.1.1)
     this.irq = new A12(this, 9); this.irq.mmc3a = id === 114;
+    if (id === 208) {      // 208: el contador solo cuenta con la PPU dibujando y como mucho una vez por línea (en el Verilog:
+      const pulso = this.irq.pulso.bind(this.irq);   // A13 activo y 50 M2 de espera); así los $2006/$2007 del NMI (paleta en
+      this.irq.pulso = () => {                         // $3F00, A12 alto) no suman. Street Fighter IV.
+        const p = this.c.ppu, ahora = this.c.ppuTime();
+        if (!p.rendering || !p.rendering() || !(p.line < 240 || p.line === p.lines - 1) || ahora - this.u208 < 150) return;
+        this.u208 = ahora; pulso();
+      };
+    }
     this.cram = new Uint8Array(0x2000);
-    this.noRam = [37, 47, 115, 189, 45, 49, 205, 238, 187, 198, 114, 215, 248].includes(id);
-    this.g2 = [165, 192, 194, 195, 219, 248, 114, 121, 215].includes(id);
+    this.noRam = [37, 47, 115, 189, 45, 49, 205, 238, 187, 198, 114, 215, 248, 208].includes(id);
+    this.g2 = [165, 192, 194, 195, 219, 248, 114, 121, 215, 208].includes(id);
     this.upd();
   }
   // ---- escrituras
@@ -638,6 +648,12 @@ class MMC3X extends Base {
       if (id === 215 && (ca & 0x3FFF) === 0x1000) this.x215a = v;
       if (id === 215 && (ca & 0x3FFF) === 0x1001) this.x215b = v;
       if (id === 215 && (ca & 0x3FFF) === 0x1007) this.x215c = v;
+      if (id === 208) {      // $4800/$6800: banco de 32 KiB {D4,D0} y espejado D5; $5000: índice; $5800: protección
+        const z = (ca >> 11) & 7;
+        if (z === 1 || z === 5) this.x208 = v;
+        else if (z === 2) this.i208 = v;
+        else if (z === 3) this.p208[ca & 3] = v ^ LUT208[this.i208];
+      }
       // PRG-RAM
       if (w6) {
         const prot = this.g2 || id === 4;
@@ -739,6 +755,7 @@ class MMC3X extends Base {
       case 205: return (mb & ((ext & 3) <= 1 ? 0x1F : 0x0F)) | ((ext & 3) << 4);
       case 249: { if (!(ext & 2)) return mb; const p = mb; return !(p & 0x20) ? (bit(p, 2) << 4) | (bit(p, 1) << 3) | (bit(p, 3) << 2) | (bit(p, 4) << 1) | bit(p, 0) : (bit(p, 2) << 5) | (bit(p, 3) << 2) | (bit(p, 1) << 1) | bit(p, 0); }
       case 219: return this.pp219[w];
+      case 208: return (((bit(this.x208, 4) << 1) | bit(this.x208, 0)) << 2) | w;
       case 114: return (this.x114 & 0x80) ? ((this.x114 & 15) << 1) | a13 : mb;
       case 121: { const e = this.e121, o = (e[3] & 0x80) ? 0x20 : 0; return (((e[5] & 0x3F) === 0 || w === 0) ? (mb & 0x1F) : w === 1 ? e[2] & 0x3F : w === 2 ? e[1] & 0x3F : e[0] & 0x3F) | o; }
       case 215: {
@@ -795,6 +812,7 @@ class MMC3X extends Base {
     }
     if (this.id === 118) { for (let n = 0; n < 4; n++) this.ntOff[n] = (this.bank1(n) & 0x80) ? 0x400 : 0; }
     else if (this.id === 199 && this.ms) this.setMir(2 | this.mh);
+    else if (this.id === 208) this.setMir(bit(this.x208, 5));      // D5 = 1 horizontal
     else this.setMir(this.mh);
   }
   read(a) {
@@ -802,6 +820,7 @@ class MMC3X extends Base {
       const id = this.id, ca = a & 0x7FFF;
       if ((ca & 0x7000) === 0x5000) { if (id === 115 || id === 248) return this.prot; if (id === 187) return 0x83; if (id === 121) return this.e121[4]; }
       if (id === 238 && (ca & 0x3FE0)) return this.ext;
+      if (id === 208 && (ca & 0x7800) === 0x5800) return this.p208[ca & 3];
       if (a >= 0x6000) {
         const prot = this.g2 || this.id === 4;
         if (this.noRam || (prot && !(this.a001 & 2))) return a >> 8;
@@ -955,7 +974,7 @@ for (const n of [76, 88, 95, 154, 206]) F2[n] = c => new N108(c, n);
 F2[210] = c => new N210(c, 210);
 for (const n of [64, 158]) F2[n] = c => new Rambo1(c, n);
 for (const n of [16, 153, 157, 159]) F2[n] = c => new BandaiFCG(c, n);
-for (const n of [12, 37, 44, 45, 47, 49, 52, 74, 114, 115, 121, 134, 165, 182, 187, 189, 191, 192, 194, 195, 196, 197, 198, 199, 205, 215, 219, 238, 245, 248, 249, 250])
+for (const n of [12, 37, 44, 45, 47, 49, 52, 74, 114, 115, 121, 134, 165, 182, 187, 189, 191, 192, 194, 195, 196, 197, 198, 199, 205, 208, 215, 219, 238, 245, 248, 249, 250])
   F2[n] = c => new MMC3X(c, n);
 F2[176] = c => new FK23C(c, 176);
 for (const n of [112, 193, 156, 180]) F2[n] = c => new Varios(c, n);
@@ -972,7 +991,7 @@ const N2 = {
   176: 'FK23C', 180: 'UxROM (180)', 182: 'MMC3 (182)', 183: 'VRC4 pirata (183)', 184: 'Sunsoft-1', 187: 'MMC3 (187)', 189: 'TXC (189)',
   191: 'Waixing (191)', 192: 'Waixing (192)', 193: 'NTDEC TC-112', 194: 'Waixing (194)', 195: 'Waixing (195)', 196: 'MMC3 (196)',
   197: 'MMC3 (197)', 198: 'Waixing (198)', 199: 'Waixing (199)', 205: 'MMC3 multicart (205)', 206: 'Namco 108', 207: 'Taito X1-005 (207)',
-  210: 'Namco 175/340', 215: 'UNL-8237', 219: 'A9461 (219)', 238: 'MMC3 (238)', 245: 'Waixing (245)', 248: 'MMC3 (248)', 249: 'MMC3 (249)',
+  210: 'Namco 175/340', 208: 'Gouder 37017 (Street Fighter IV)', 215: 'UNL-8237', 219: 'A9461 (219)', 238: 'MMC3 (238)', 245: 'Waixing (245)', 248: 'MMC3 (248)', 249: 'MMC3 (249)',
   250: 'MMC3 (250)', 252: 'Waixing VRC4 (252)',
 };
 

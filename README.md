@@ -49,7 +49,7 @@ npm run empaquetar     # crea dist/EmuDrive N8-win32-x64
 ## Qué emula
 
 - CPU 6502, PPU y sonido de la consola; modos NES, Famicom (con el sonido de expansión y el micrófono) y Dendy.
-- El cartucho tal como lo usa el OpenFirmware: BIOS, SD, la carga de los RBF y **195 mappers**, cada uno con la
+- El cartucho tal como lo usa el OpenFirmware: BIOS, SD, la carga de los RBF y **196 mappers**, cada uno con la
   lógica de su RBF. Se comprobaron contra el Verilog del OpenFirmware simulado (488 secuencias, todas iguales).
 - Sonido de VRC6, VRC7 (FM), Namco 163, Sunsoft 5B, MMC5 y FDS; EEPROM de Bandai; Famicom Disk System.
 - El reproductor NSF del OpenFirmware (107.RBF), con los niveles de canal iguales al Verilog muestra a muestra.

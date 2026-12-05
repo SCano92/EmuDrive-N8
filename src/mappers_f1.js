@@ -58,7 +58,7 @@ class Latch extends Gen {
         if (r8) { if (this.sel28 === 3) this.o28 = v; else r[this.sel28] = v; if (!(this.sel28 & 2)) this.mb28 = (v >> 4) & 1; else if (this.sel28 === 2) this.mb28 = v & 1; }
         break;
       case 51:
-        if (w6) r[1] = (((v >> 4) & 1) << 1) | ((v >> 1) & 1);
+        if (w6) r[1] = (((v >> 4) & 1) << 1) | (((v >> 1) & 1) ^ 1);   // (1.1.1) r[1] bit 0 = D1 invertido: al encender, modo 1
         if (r8) { r[0] = v & 15; if ((ca & 0x6000) === 0x4000) r[1] = (((v >> 4) & 1) << 1) | (r[1] & 1); }
         break;
       case 103:
@@ -164,9 +164,9 @@ class Latch extends Gen {
       case 30: W((w, w1, w0) => w1 ? 0x7E | w0 : ((d & 0x1F) << 1) | w0); if ((this.c.cfg & 8) && !(this.c.cfg & 1)) { this.setMirNoFour(2 | bit(d, 7)); this.ultMir = true; } break;
       case 51: {
         const m = r[1];
-        W((w, w1, w0) => bit(m, 0) ? (((r[0] & 15) << 2) | w) : w1 ? ((((r[0] >> 2) & 3) << 4) | 0xE | w0) : (((r[0] & 15) << 2) | (bit(m, 1) << 1) | w0));
-        mir = (m & 3) === 3 ? 1 : 0;
-        this.rom6 = true; this.b6 = bit(m, 0) ? (0x20 | ((r[0] & 7) << 2) | 3) : (0x20 | (bit(r[0], 2) << 4) | 0xF);
+        W((w, w1, w0) => !bit(m, 0) ? (((r[0] & 15) << 2) | w) : w1 ? ((((r[0] >> 2) & 3) << 4) | 0xE | w0) : (((r[0] & 15) << 2) | (bit(m, 1) << 1) | w0));
+        mir = (m & 3) === 2 ? 1 : 0;                                       // modo 3 (con D1 invertido: 2): horizontal
+        this.rom6 = true; this.b6 = !bit(m, 0) ? (0x20 | ((r[0] & 7) << 2) | 3) : (0x20 | (bit(r[0], 2) << 4) | 0xF);
         break;
       }
       case 60: W((w, w1, w0) => (this.cnt60 << 1) | w0); S(s => (this.cnt60 << 3) | s); break;
@@ -254,7 +254,8 @@ class Latch extends Gen {
   }
   chrWrite(a, v) {
     if (this.id === 77 && (a & 0x1800)) { this.cram77[a & 0x1FFF] = v; return; }
-    if (this.c.chrRam && !this.cwp) this.chr[this.chrOff[a >> 10] | (a & 0x3FF)] = v;
+    // 51 (1.1.1): las placas solo llevan CHR-RAM; algunos volcados traen 8 KB de «CHR-ROM» de relleno: se escribe igual
+    if ((this.c.chrRam || this.id === 51) && !this.cwp) this.chr[this.chrOff[a >> 10] | (a & 0x3FF)] = v;
   }
   ntFetch(a) {
     if (this.id === 96) {

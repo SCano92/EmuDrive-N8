@@ -423,7 +423,7 @@ Las partidas se guardan solas en el .img: al desmontar, cambiar de modo o cerrar
 <tr><td>Micrófono</td><td>mantener <kbd>${nombreTecla(A.mic)}</kbd> (modo Famicom)</td></tr>
 <tr><td>Pantalla completa</td><td><kbd>F11</kbd></td></tr>
 </table>`;
-const ACERCA = () => `<h2>EmuDrive N8 1.9</h2>
+const ACERCA = () => `<h2>EmuDrive N8 1.10</h2>
 <p>Emulador del cartucho EverDrive N8 (clon) con tu BIOS, el OS y los juegos de una imagen de microSD.</p>
 <p>Modos: <b>NES</b> (NTSC 60 Hz, sin sonido del cartucho), <b>Famicom</b> (NTSC 60 Hz, con sonido del cartucho y micrófono) y
 <b>Dendy / famiclón</b> (50 Hz con los tiempos del Dendy).</p>
