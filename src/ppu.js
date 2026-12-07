@@ -23,10 +23,12 @@ class PPU {
     this.vblLine = r === 'dendy' ? 291 : 241;
   }
   power() {
+    this.supVbl = false;
     this.ctrl = 0; this.mask = 0; this.status = 0; this.oamAddr = 0;
     this.v = 0; this.t = 0; this.x = 0; this.w = 0; this.buf = 0; this.openBus = 0;
     this.line = 0; this.dot = 0; this.odd = false; this.frame = 0; this.frameDone = false;
     this.nmiOut = false;
+    this.supVbl = false;       // $2002 leído justo antes del VBlank: ese cuadro no hay bandera ni NMI
     // tubería del fondo
     this.ntB = 0; this.atB = 0; this.loB = 0; this.hiB = 0;
     this.bgLo = 0; this.bgHi = 0; this.atLo = 0; this.atHi = 0;
@@ -54,6 +56,9 @@ class PPU {
     if (a < 0x3F00) { this.bus.ntWrite(a & 0x0FFF, v); return; }
     this.pal[this.palIdx(a)] = v & 0x3F;
   }
+  antesVbl() {
+    return (this.line === this.vblLine && this.dot <= 1) || (this.line === this.vblLine - 1 && this.dot === 340);
+  }
   palIdx(a) { let p = a & 0x1F; if ((p & 0x13) === 0x10) p &= 0x0F; return p; }
   // patrón con aviso de A12 (para el MMC3)
   pat(a) { this.bus.a12(a); return this.bus.chrRead(a); }
@@ -64,8 +69,10 @@ class PPU {
     switch (r & 7) {
       case 2: {
         const s = (this.status & 0xE0) | (this.openBus & 0x1F);
-        // leer justo al empezar el VBlank lo anula (la NMI de ese cuadro no sale)
-        if (this.line === this.vblLine && this.dot === 1) { this.status &= 0x7F; this.updNmi(); this.openBus = s & 0x7F; this.w = 0; return s & 0x7F; }
+        // leerlo en los 3 puntos (un ciclo de CPU) antes de que empiece el VBlank lo anula: se lee a 0 y en ese cuadro
+        // ni se pone la bandera ni sale el NMI. Así lo hace la consola probada (Diagnóstico N8 1.1); en una NES original
+        // es solo el punto de antes (blargg 02-vbl_set_time)
+        if (this.antesVbl()) { this.supVbl = true; this.status &= 0x7F; this.updNmi(); this.openBus = s & 0x7F; this.w = 0; return s & 0x7F; }
         this.status &= 0x7F; this.updNmi(); this.w = 0; this.openBus = s; return s;
       }
       case 4: { const v = this.oam[this.oamAddr]; this.openBus = (this.oamAddr & 3) === 2 ? v & 0xE3 : v; return this.openBus; }
@@ -154,7 +161,7 @@ class PPU {
       }
       if (pre && dot === 1) { this.status &= 0x1F; this.updNmi(); }
     }
-    if (line === this.vblLine && dot === 1) { this.status |= 0x80; this.updNmi(); this.frameDone = true; }
+    if (line === this.vblLine && dot === 1) { if (this.supVbl) this.supVbl = false; else { this.status |= 0x80; this.updNmi(); } this.frameDone = true; }
     // avanzar
     this.dot++;
     if (pre && dot === 339 && this.odd && ren && this.region !== 'dendy') this.dot = 341;

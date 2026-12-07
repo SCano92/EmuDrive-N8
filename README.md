@@ -74,6 +74,11 @@ simulación del circuito. Pruebas públicas de la comunidad NES (blargg) que se 
 Lo que falla son tiempos de uno o pocos ciclos entre la CPU y la PPU: solo afecta a efectos de pantalla muy al
 límite. Mejorarlo está previsto para próximas versiones. **La prueba final siempre es en la consola.**
 
+Comparado con una consola real (NTSC, con el EverDrive N8 chino) mediante el Diagnóstico N8 1.1, un OS.BIN que mide
+tiempos al ciclo, coinciden 26 de 30 medidas: duración del cuadro con la pantalla apagada y encendida, fin del VBlank,
+IRQ de cuadro de la APU, contador de longitud, OAM DMA, instrucciones y SPI de la SD. Las otras 4 difieren en 1 o 2
+ciclos (sprite 0, la lectura de `$2002` justo al empezar el VBlank y una muestra DMC).
+
 Cada lunes, GitHub compara automáticamente los mappers y el sonido de EmuDrive con el Verilog de la última versión del
 OpenFirmware ([verificar](verificar/LEEME.md)); si algo deja de coincidir, abre un issue en este repositorio.
 
@@ -118,7 +123,9 @@ in [LEEME.txt](LEEME.txt) (Spanish). From source: `npm install`, `npm start`, `n
 EmuDrive is an **emulator**, not a circuit simulation. On the public blargg test ROMs that can be checked
 automatically it passes 39 of 51: all CPU instruction and APU tests; the misses are 1-few-cycle CPU/PPU timing
 (interrupts, vblank, MMC3 scanline timing), which only matters for edge-case raster effects. Mappers were checked
-against the OpenFirmware Verilog. **Always do the final test on the console.**
+against the OpenFirmware Verilog. Against a real NTSC console with the Chinese N8 (measured with a cycle-timing
+diagnostic OS.BIN), 26 of 30 timing measurements match exactly and the other 4 are within 1-2 cycles. **Always do the
+final test on the console.**
 
 ### License
 

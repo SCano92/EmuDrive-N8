@@ -1,4 +1,4 @@
-EmuDrive N8 1.10
+EmuDrive N8 1.12
 ================
 
 Emulador del cartucho EverDrive N8 (clon) para Windows. Arranca con TU BIOS, lee la imagen (.img) de tu microSD
@@ -83,6 +83,23 @@ Video
 -----
 Tamano x1-x4, pantalla completa, imagen nitida / suavizada / lineas de TV, recorte de 8 lineas arriba y abajo
 (lo que tapa una TV) y paletas .pal de 192 bytes (Video -> Cargar una paleta).
+
+Novedades de la 1.12 (medido en una consola con el Diagnostico N8 1.1)
+---------------------------------------------------------------------
+  - Leer $2002 en el ciclo justo antes de que empiece el VBlank lo anula: se lee a 0 y en ese cuadro no hay NMI,
+    como en la consola.
+  - El SPI de la SD en modo lento tarda 150 ciclos por byte ($4403 dice ocupado mientras tanto), como en la consola.
+  - $4402 y los registros 128-140 del FPGA se leen como $44 (bus abierto), y el registro 10 del CPLD vale 01
+    al arrancar, como en la consola.
+  - El SCR y el SD Status de la SD virtual son los de una SanDisk de 16 GB clase 10 (el CID sigue siendo el de
+    ejemplo de EmuDrive).
+  Con esto, de las 30 medidas de tiempo del Diagnostico coinciden 26; las otras 4 difieren en 1 o 2 ciclos.
+
+Novedades de la 1.11
+--------------------
+  - La SD virtual contesta tambien a CMD13 (estado), ACMD13 (SD Status) y ACMD51 (SCR), y su CID es uno de
+    ejemplo que se nota que es de EmuDrive (fabricante 00, producto EMUSD, fecha 2026/12). Lo usa la Sonda N8.
+    Son datos de ejemplo: los de tu tarjeta solo salen en la consola.
 
 Novedades de la 1.10 (los cambios del OpenFirmware 1.1.1)
 ---------------------------------------------------------

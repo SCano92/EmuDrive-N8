@@ -82,8 +82,20 @@ class SD {
       // CSD v2 con el tamaño de la imagen (C_SIZE en unidades de 512 KiB)
       const cs = Math.max(1, Math.floor((this.disk.sectors || 0x10000) / 1024)) - 1;
       const csd = [0x40, 0x0E, 0x00, 0x32, 0x5B, 0x59, 0x00, (cs >> 16) & 0x3F, (cs >> 8) & 0xFF, cs & 0xFF, 0x7F, 0x80, 0x0A, 0x40, 0x00, 0x01];
-      if (c === 10) for (let i = 0; i < 16; i++) csd[i] = [0x03, 0x45, 0x4D, 0x4E, 0x38, 0x45, 0x4D, 0x55, 0x10, 0, 0, 0, 1, 0x01, 0x6A, 0x01][i];
+      // CID de ejemplo, que se nota que es de EmuDrive: fabricante $00, OEM «ED», producto «EMUSD», rev. 1.0,
+      // serie 00000001, fabricada en 2026/12
+      if (c === 10) for (let i = 0; i < 16; i++) csd[i] = [0x00, 0x45, 0x44, 0x45, 0x4D, 0x55, 0x53, 0x44, 0x10, 0, 0, 0, 1, 0x01, 0xAC, 0x01][i];
       this.pushA([0, 0xFF, 0xFE]); this.pushA(csd); this.pushA([0xAA, 0x55]);
+    }
+    else if (c === 13 && acmd) {
+      // SD Status (64 bytes, ACMD13): el de una SanDisk de 16 GB clase 10 U1 (como la de la consola probada)
+      const st = new Array(64).fill(0); st[4] = 4; st[8] = 4; st[10] = 0x90; st[12] = 0x0F; st[13] = 0x05; st[14] = 0x1A;
+      this.pushA([0, 0, 0xFF, 0xFE]); this.pushA(st); this.pushA([0xAA, 0x55]);
+    }
+    else if (c === 13) this.pushA([r1, 0]);                       // CMD13: R2, sin errores
+    else if (c === 51 && acmd) {
+      // SCR (ACMD51): SD 3.0X, bus de 1 y 4 bits (el de la SanDisk de la consola probada)
+      this.pushA([0, 0xFF, 0xFE, 0x02, 0x35, 0x80, 0x01, 0, 0, 0, 0, 0xAA, 0x55]);
     }
     else if (c === 17) { this.push(0); this.datos(arg); }
     else if (c === 18) { this.bloque = arg; this.push(0); this.datos(this.bloque); this.bloque++; this.modo = 'rm'; }
@@ -93,6 +105,11 @@ class SD {
     else this.push(0x04 | (this.idle ? 1 : 0));
   }
 }
+
+// lo que se lee en $4402 y en los registros del FPGA (128-140): el último byte del bus, el alto de la dirección
+const BUS_ABIERTO = 0x44;
+// ciclos de CPU que tarda un byte del SPI en el modo lento
+const SPI_LENTO = 150;
 
 const REGIONES = {
   // reloj de la CPU (Hz) y cuadros por segundo
@@ -111,6 +128,7 @@ class N8 {
     this.disk = null; this.sd = new SD(null);
     this.cpld = new Uint8Array(256); this.sel = 0; this.m4402 = -1;
     this.fpga = new Uint8Array(256); this.configurando = false; this.cfgBytes = 0; this.ultimoSpi = 0xFF;
+    this.spiLibre = 0;          // ciclo en que el SPI queda libre ($4403 bit 0)
     this.mapper = null; this.mapperNum = 0xFF; this.sinMapper = null;
     this.pads = [0, 0]; this.padSr = [0, 0]; this.strobe = 0; this.mic = false;
     this.modo = 'nes';                 // 'nes' | 'famicom' | 'dendy'
@@ -150,7 +168,8 @@ class N8 {
 
   // ------------------------------------------------------------------ encendido / reset
   encender() {
-    this.ram.fill(0); this.cpld.fill(0); this.fpga.fill(0); this.sel = 0; this.m4402 = -1;
+    this.ram.fill(0); this.cpld.fill(0); this.fpga.fill(0); this.sel = 0; this.m4402 = -1; this.spiLibre = 0;
+    this.cpld[10] = 1;          // la consola lo lee a 01 al arrancar el OS (la BIOS no lo toca)
     this.prgram.fill(0); this.ciram.fill(0);
     // EEPROM serie del Bandai (16/157/159): vive en la FPGA, sobrevive al RESET y se pierde al apagar
     this.eeprom = { main: new Uint8Array(256), x: new Uint8Array(128) }; this.eepVivo = false;
@@ -318,16 +337,22 @@ class N8 {
       if (this.sel === 0) return (this.cpld[2] & 4) ? this.spi(0xFF) : this.ultimoSpi;
       if (this.sel === 1) return 0;
       if (this.sel < 128) return this.cpld[this.sel];
-      return 0xFF;
+      return BUS_ABIERTO;                     // registros del FPGA: no se leen (consola: $44)
     }
-    if (p === 3) return 0x01;
+    if (p === 3) return this.cpu.cycles - 1 >= this.spiLibre ? 0x01 : 0x00;
+    if (p === 2) return BUS_ABIERTO;            // $4402 (consola: $44)
     return 0xFF;
   }
   ioWr(a, v) {
     const p = a & 3;
     if (p === 0) this.sel = v;
     else if (p === 1) {
-      if (this.sel === 0) this.spi(v);
+      if (this.sel === 0) {
+        this.spi(v);
+        // modo lento (reg 2 bit 0 a 0): el byte tarda 150 ciclos en salir (consola: Diagnóstico N8 1.1); en el rápido,
+        // menos de los 11 que se pueden medir
+        if (!(this.cpld[2] & 1)) this.spiLibre = this.cpu.cycles - 1 + SPI_LENTO;
+      }
       else if (this.sel === 1) { /* USB: nada */ }
       else if (this.sel < 128) {
         const ant = this.cpld[this.sel]; this.cpld[this.sel] = v;
