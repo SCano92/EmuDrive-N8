@@ -3,7 +3,9 @@
 // con una ROM iNES, sin BIOS ni microSD: la carga en el cartucho como lo haría el OS y corre N cuadros en los dos.
 // GPL-3.0-or-later.
 //
-//   node real/prueba.js --modelos CARPETA ROM.nes [--cuadros 300] [--mhz 50] [--irq archivo.csv]
+//   node real/prueba.js --modelos CARPETA ROM.nes [--cuadros 300] [--mhz 50] [--irq archivo.csv] [--ciclo0 5000000]
+//
+// --ciclo0: ciclo de CPU en que se lanza el juego (por defecto 5 millones, como tras ~3 s en el menú del OS).
 //
 // Dice cuánto tarda cada modo por cuadro, el primer cuadro con la imagen distinta, las IRQ (cuadro, línea y punto
 // en que sube y baja la línea) y la RAM al final. Con las ROM de tools/n8sim/fuzz/romgen.py del OpenFirmware, los
@@ -16,20 +18,21 @@ const { N8 } = require('../src/n8');
 const { Modelos } = require('../src/mapper_real');
 
 function args() {
-  const a = { cuadros: 300, mhz: 0, modelos: path.join(__dirname, '..', 'modelos'), rom: '', irq: '' };
+  const a = { cuadros: 300, mhz: 0, ciclo0: 5000000, modelos: path.join(__dirname, '..', 'modelos'), rom: '', irq: '' };
   const v = process.argv.slice(2);
   for (let i = 0; i < v.length; i++) {
     if (v[i] === '--cuadros') a.cuadros = +v[++i];
     else if (v[i] === '--mhz') a.mhz = +v[++i];
     else if (v[i] === '--modelos') a.modelos = v[++i];
     else if (v[i] === '--irq') a.irq = v[++i];
+    else if (v[i] === '--ciclo0') a.ciclo0 = +v[++i];
     else a.rom = v[i];
   }
   if (!a.rom) { console.error('uso: node real/prueba.js --modelos CARPETA ROM.nes [--cuadros N] [--mhz 50|25] [--irq archivo.csv]'); process.exit(2); }
   return a;
 }
 
-function cargarRom(n8, rom) {
+function cargarRom(n8, rom, a) {
   if (rom.toString('latin1', 0, 4) !== 'NES\x1a') throw new Error('no es una ROM iNES');
   const prg16 = rom[4] || 1, chr8 = rom[5], b6 = rom[6], b7 = rom[7];
   const mapper = (b6 >> 4) | (b7 & 0xF0);
@@ -38,6 +41,7 @@ function cargarRom(n8, rom) {
   n8.prgrom.fill(0xFF); n8.chr.fill(0);
   n8.prgrom.set(rom.subarray(ini, ini + Math.min(prg16 * 0x4000, 0x80000)));
   if (chr8) n8.chr.set(rom.subarray(ini + prg16 * 0x4000, ini + prg16 * 0x4000 + Math.min(chr8 * 0x2000, 0x80000)));
+  if (a.ciclo0) { n8.cpu.cycles = n8.ppuCyc = a.ciclo0; }   // como si el OS lanzara el juego tras un rato en el menú
   n8.cpld[9] = 1;                                     // BIOS desconectada: el juego manda en $8000-$FFFF
   n8.fpga[132] = prg16 - 1; n8.fpga[133] = chr8 ? chr8 - 1 : 0xFF; n8.fpga[134] = b6 & 0x1B; n8.fpga[137] = 4;
   n8.fpga[131] = mapper; n8.entrarJuego(mapper);
@@ -59,7 +63,7 @@ function correr(romBuf, real, a, modelos) {
   const pasos = [];
   const write0 = n8.write0.bind(n8);
   n8.write0 = (ad, v) => { if (ad === 0x07FF) pasos.push(Buffer.from(n8.ram.subarray(0x600, 0x673)).toString('hex')); write0(ad, v); };
-  const mapper = cargarRom(n8, romBuf);
+  const mapper = cargarRom(n8, romBuf, a);
   if (real && !n8.real) throw new Error(`no hay modelo para el mapper ${mapper} en ${a.modelos} (${eventos.map(e => e[0]).join(', ')})`);
   const hashes = [];
   const t0 = process.hrtime.bigint();

@@ -100,7 +100,8 @@ class MapperReal {
     for (const [r, v] of cfg.regs) { this.cicloInicial(0x4400, false, r); this.cicloInicial(0x4401, false, v); }
     for (let i = 0; i < 4; i++) this.cicloInicial(0x0000, true, 0);
     this.enOs = !!this.get('os_mode');
-    this.now = 0; this.nextClk = 0; this.m2Alto = false; this.rdBajo = false;
+    const t0 = 12 * n8.ppuCyc;   // el tiempo del modelo empieza en el ciclo actual (si no, recorre de golpe todo lo anterior)
+    this.now = t0; this.nextClk = t0; this.m2Alto = false; this.rdBajo = false;
   }
   destruir() { if (this.h) { this.M._n8_destroy(this.h); this.M._free(this.p); this.h = 0; } }
 
