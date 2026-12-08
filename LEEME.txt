@@ -162,6 +162,8 @@ Sistemas del cartucho
 ---------------------
 EmuDrive esta hecho para el OpenFirmware: entiende como lanza los juegos. Los sistemas de fabrica (Krikzz 1.24,
 vtx 1.25/1.26) usan los RBF de fabrica, que EmuDrive no puede ejecutar: arrancan, pero no lanzan juegos.
+El v13 de fabrica y los OS basados en el (como MGR NES OS) no arrancan: su OS.BIN va cifrado y lo descifra el
+255.RBF de fabrica. EmuDrive lo detecta y muestra un aviso en lugar de colgarse.
 Los .RBF de la SD no se usan: los mappers van programados dentro de EmuDrive.
 
 Probado
