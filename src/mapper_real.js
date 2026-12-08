@@ -26,8 +26,9 @@ const ALTO_M2 = 6;        // relojes maestros con M2 alto
 const LIMITE_IRQ = 20000; // entradas como mucho en el registro de IRQ (las más recientes)
 
 // ------------------------------------------------------------------------------------------- modelos
-// Carpeta con los NOMBRE.js / NOMBRE.json de real/construir.py. Cada .js se carga una vez (WebAssembly) y de él
-// salen las instancias del modelo (n8_create) que hagan falta.
+// Carpeta con los NOMBRE.js / NOMBRE.json de real/construir.py. Al cargar la carpeta solo se leen los .json; cada .js
+// (WebAssembly) se abre la primera vez que hace falta (abrir) y de él salen las instancias del modelo (n8_create).
+// Así una carpeta con los 196 mappers no ocupa memoria hasta que se usa uno.
 class Modelos {
   constructor() { this.lista = []; this.carpeta = ''; this.errores = []; }
   async cargar(carpeta) {
@@ -39,14 +40,21 @@ class Modelos {
       let info;
       try { info = JSON.parse(fs.readFileSync(path.join(carpeta, f), 'utf8')); } catch (e) { this.errores.push(`${f}: ${e.message}`); continue; }
       if (info.api !== API) { this.errores.push(`${f}: hecho para otra versión de la interfaz (${info.api})`); continue; }
-      try {
-        delete require.cache[require.resolve(js)];
-        const mod = await require(js)();
-        if (mod._n8_api_version() !== API) throw new Error('interfaz distinta');
-        this.lista.push({ archivo: path.basename(js), info, mod });
-      } catch (e) { this.errores.push(`${path.basename(js)}: ${e.message}`); }
+      this.lista.push({ archivo: path.basename(js), ruta: js, info, mod: null });
     }
     return this.lista;
+  }
+  // abre el WebAssembly de un modelo (síncrono: los modelos se compilan con WASM_ASYNC_COMPILATION=0)
+  static abrir(x) {
+    if (x.mod) return x.mod;
+    delete require.cache[require.resolve(x.ruta)];
+    const mod = {};
+    const p = require(x.ruta)(mod);
+    if (p && p.catch) p.catch(() => {});
+    if (typeof mod._n8_create !== 'function') throw new Error(`${x.archivo}: no se pudo abrir`);
+    if (mod._n8_api_version() !== API) throw new Error(`${x.archivo}: interfaz distinta`);
+    x.mod = mod;
+    return mod;
   }
   // el modelo para un mapper: primero el de ese mapper solo (el más reciente), si no un RBF entero que lo lleve
   buscar(m) {
@@ -67,7 +75,7 @@ class MapperReal {
   // cpuHz: reloj de la CPU; mhz: reloj clk de la FPGA (0 = automático)
   constructor(modelo, n8, cfg, cpuHz, mhz) {
     this.modelo = modelo; this.info = modelo.info; this.n8 = n8;
-    const M = this.M = modelo.mod;
+    const M = this.M = Modelos.abrir(modelo);
     this.h = M._n8_create();
     this.p = M._n8r_pins_new();
     this.o = {};
