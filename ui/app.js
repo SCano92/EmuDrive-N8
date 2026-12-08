@@ -9,6 +9,7 @@ const { DiscoCarpeta } = require('../src/carpeta');
 let revisando = false, sinRevisar = false;   // revisarTarjeta
 const PAL = require('../src/paleta');
 const { NOMBRES } = require('../src/mappers');
+const { Modelos } = require('../src/mapper_real');
 
 const $ = id => document.getElementById(id);
 const BOTONES = ['A', 'B', 'Select', 'Start', 'Arriba', 'Abajo', 'Izquierda', 'Derecha'];   // bit 7 ... bit 0
@@ -28,6 +29,8 @@ const DEF = {
     { A: 'b0', B: 'b2', Select: 'b8', Start: 'b9', Arriba: 'b12', Abajo: 'b13', Izquierda: 'b14', Derecha: 'b15', 'Turbo A': 'b1', 'Turbo B': 'b3' },
   ],
   mic: 'KeyM', turbo: 'Tab',
+  // modo «mapper real»: carpeta de modelos de real/construir.py (vacía = la carpeta modelos junto al programa)
+  real: false, modelos: '', realMhz: 0,
 };
 let A;
 try { A = Object.assign(JSON.parse(JSON.stringify(DEF)), JSON.parse(localStorage.getItem('emudrive') || '{}')); } catch (e) { A = JSON.parse(JSON.stringify(DEF)); }
@@ -40,7 +43,15 @@ const n8 = new N8();
 let disco = null, rutaImg = '', pausa = false, turbo = false, ocupado = false, pendiente = '', soloBios = false;
 let tablaColor = PAL.tabla(PAL.NES);
 n8.onEvento = (t, d) => {
-  if (t === 'juego') { $('b_juego').textContent = `Mapper ${d.mapper} · ${d.nombre}`; ocultarAviso(); }
+  if (t === 'juego') {
+    $('b_juego').textContent = `Mapper ${d.mapper} · ${d.nombre}` + (d.real ? ' · REAL' : '');
+    $('b_juego').title = d.real ? `Verilog: ${d.real.archivo} (OpenFirmware ${d.real.info.openfirmware})` : '';
+    if (d.real) aviso(`Mapper real: <b>${d.real.archivo}</b> (OpenFirmware ${d.real.info.openfirmware}, ${n8.real.mhz} MHz). Va más lento que el modo rápido.`);
+    else ocultarAviso();
+    publicarEstado();
+  }
+  else if (t === 'real_sin_modelo') aviso(`No hay modelo del mapper real para el <b>mapper ${d}</b>: va en modo rápido.`, false, 5000);
+  else if (t === 'real_error') aviso(`El modelo del mapper ${d.mapper} ha fallado (${d.error}): va en modo rápido.`, true, 6000);
   else if (t === 'menu') $('b_juego').textContent = 'Menú';
   else if (t === 'sin_mapper') {
     $('b_juego').textContent = `Mapper ${d} (sin soporte)`;
@@ -48,6 +59,23 @@ n8.onEvento = (t, d) => {
   } else if (t === 'cuelgue') aviso(`La CPU se ha parado (opcode $${d.op.toString(16).toUpperCase()} en $${d.pc.toString(16).toUpperCase()}). Pulsa RESET.`, true, 0);
 };
 n8.setModo(A.modo); n8.setExp(A.exp);
+
+// ------------------------------------------------------------------ mapper real
+const modelos = new Modelos();
+function carpetaModelos() { return A.modelos || path.join(__dirname, '..', 'modelos'); }
+async function cargarModelos(avisar) {
+  await modelos.cargar(carpetaModelos());
+  n8.modelos = modelos; n8.realOn = !!A.real; n8.realMhz = A.realMhz || 0;
+  publicarEstado();
+  if (!avisar) return;
+  const err = modelos.errores.length ? `<br>Con errores: ${modelos.errores.join('; ')}` : '';
+  if (!A.real) aviso('Mapper real desactivado: los juegos van en modo rápido.');
+  else if (!modelos.lista.length) aviso(`Mapper real activado, pero no hay modelos en <b>${carpetaModelos()}</b>. Créalos con <i>real/construir.py</i>.${err}`, true, 8000);
+  else aviso(`Mapper real activado para: ${modelos.resumen()}. Se usa al lanzar un juego con ese mapper.${err}`, false, 6000);
+}
+function textoModelos() {
+  return modelos.lista.length ? `Modelos: ${modelos.resumen()}` : `Sin modelos en ${carpetaModelos()}`;
+}
 
 function cargarBios() {
   const r = A.bios || '';
@@ -241,7 +269,9 @@ function iniciarAudio() {
       const L = e.outputBuffer.getChannelData(0), R = e.outputBuffer.getChannelData(1), N = L.length;
       // emular hasta tener muestras para este bloque (y un poco de colchón)
       let k = 0;
-      while (enCola() < N * 2 && k < 4 && puedeCorrer()) { paso(); k++; }
+      // con el mapper real no: cada cuadro tarda más que el bloque de sonido y la ventana dejaría de contestar
+      // (lo lleva bucle(), un cuadro por pantalla)
+      while (enCola() < N * 2 && k < 4 && puedeCorrer() && !n8.real) { paso(); k++; }
       for (let i = 0; i < N; i++) {
         let v = 0;
         if (rLee !== rEsc) { v = ring[rLee]; rLee = (rLee + 1) % ring.length; }
@@ -262,11 +292,11 @@ function bucle(t) {
   // el sonido marca el ritmo si de verdad está pidiendo muestras (si no, el reloj)
   const audioVa = actx && actx.state === 'running' && t - tAudio < 120;
   if (n8.on && !pausa && !ocupado) {
-    if (turbo) { const g = n8.apu.mute; n8.apu.mute = true; for (let i = 0; i < 4; i++) paso(); n8.apu.mute = g; rLee = rEsc; }
-    else if (!audioVa) {
+    if (turbo) { const g = n8.apu.mute; n8.apu.mute = true; for (let i = 0; i < (n8.real ? 1 : 4); i++) paso(); n8.apu.mute = g; rLee = rEsc; }
+    else if (!audioVa || n8.real) {
       deuda += (t - tUlt) * n8.fps / 1000;
-      let k = 0; while (deuda >= 1 && k < 4) { paso(); deuda -= 1; k++; }
-      if (deuda > 4) deuda = 0;
+      let k = 0; while (deuda >= 1 && k < (n8.real ? 1 : 4)) { paso(); deuda -= 1; k++; }
+      if (deuda > 4 || n8.real) deuda = Math.min(deuda, 1);
     }
   }
   tUlt = t;
@@ -434,7 +464,8 @@ se usa la copia de tu cartucho. Licencia GPL-3.0-or-later.</p>`;
 // ------------------------------------------------------------------ menús (proceso principal)
 function publicarEstado() {
   ipcRenderer.send('estado', { modo: A.modo, exp: A.exp, escala: A.escala, filtro: A.filtro, recorte: A.recorte, paleta: A.paleta,
-    mute: A.mute, volumen: A.volumen, recientes: A.recientes, montada: !!disco, pausa, soloBios });
+    mute: A.mute, volumen: A.volumen, recientes: A.recientes, montada: !!disco, pausa, soloBios,
+    real: A.real, realMhz: A.realMhz || 0, modelosInfo: textoModelos(), hayIrq: !!(n8.irqLog && n8.irqLog.length) });
   $('b_modo').textContent = MODOS[A.modo] + (A.exp ? ' · sonido del cartucho' : '');
   $('pausado').hidden = !pausa;
 }
@@ -458,10 +489,19 @@ ipcRenderer.on('accion', (e, acc, d) => {
       if (d.modo !== undefined) { cambiarModo(d.modo); break; }
       Object.assign(A, d);
       if (d.exp !== undefined) n8.setExp(A.exp);
+      if (d.realMhz !== undefined) n8.realMhz = A.realMhz;
+      if (d.real !== undefined || d.modelos !== undefined) { guardarAjustes(); cargarModelos(true); break; }
       if (d.paleta === 'nes') cargarPaleta();
       if (d.escala !== undefined || d.recorte !== undefined) pedirTamano();
       ajustarAudio(); ajustarVista(); guardarAjustes(); nuevo = true;
       break;
+    case 'recargarModelos': cargarModelos(true); break;
+    case 'irqCsv': {
+      const filas = ['irq,ciclo_cpu,cuadro,linea,punto'].concat((n8.irqLog || []).map(r => r.join(',')));
+      try { fs.writeFileSync(d, filas.join('\n') + '\n'); aviso(`Registro de IRQ guardado (${filas.length - 1} cambios): ${path.basename(d)}`); }
+      catch (err) { aviso('No se pudo guardar: ' + err.message, true); }
+      break;
+    }
     case 'controles': jug = 0; pintarControles(); $('d_controles').showModal(); break;
     case 'ayuda': info(AYUDA()); break;
     case 'acerca': info(ACERCA()); break;
@@ -476,6 +516,7 @@ ipcRenderer.on('accion', (e, acc, d) => {
 
 // ------------------------------------------------------------------ inicio
 iniciarAudio(); cargarPaleta(); ajustarAudio(); portada(); publicarEstado(); ajustarVista(); pedirTamano();
+cargarModelos(false);
 ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 256, 240);
 if (process.env.EMUDRIVE_BIOS) { A.bios = process.env.EMUDRIVE_BIOS; portada(); }
 if (process.env.EMUDRIVE_IMG) montar(process.env.EMUDRIVE_IMG);

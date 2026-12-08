@@ -79,6 +79,11 @@ tiempos al ciclo, coinciden 26 de 30 medidas: duración del cuadro con la pantal
 IRQ de cuadro de la APU, contador de longitud, OAM DMA, instrucciones y SPI de la SD. Las otras 4 difieren en 1 o 2
 ciclos (sprite 0, la lectura de `$2002` justo al empezar el VBlank y una muestra DMC).
 
+**Modo «mapper real» (opcional):** en lugar de los mappers de EmuDrive, el Verilog del OpenFirmware pasado por
+Verilator a WebAssembly, pin a pin y con el reloj de la FPGA. Sirve para probar un cambio del Verilog sin Quartus ni
+microSD y para medir en qué ciclo sube la IRQ (se guarda en CSV). Va bastante más lento (de ~9 a ~24 fps). Cómo crear
+los modelos y usarlo: [real/LEEME.md](real/LEEME.md).
+
 Cada lunes, GitHub compara automáticamente los mappers y el sonido de EmuDrive con el Verilog de la última versión del
 OpenFirmware ([verificar](verificar/LEEME.md)); si algo deja de coincidir, abre un issue en este repositorio.
 
@@ -126,6 +131,11 @@ automatically it passes 39 of 51: all CPU instruction and APU tests; the misses 
 against the OpenFirmware Verilog. Against a real NTSC console with the Chinese N8 (measured with a cycle-timing
 diagnostic OS.BIN), 26 of 30 timing measurements match exactly and the other 4 are within 1-2 cycles. **Always do the
 final test on the console.**
+
+Optional **"real mapper" mode**: instead of EmuDrive's own mappers, the OpenFirmware Verilog compiled with Verilator
+to WebAssembly and driven pin by pin, with the FPGA clock. Useful to test Verilog changes without Quartus or the
+microSD and to log the exact cycle of each IRQ (CSV). Much slower (about 9 to 24 fps). See
+[real/LEEME.md](real/LEEME.md) (Spanish).
 
 ### License
 

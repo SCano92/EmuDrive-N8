@@ -81,7 +81,8 @@ class CPU {
     return a;
   }
   // lectura falsa: solo importa en la E/S ($2007, $4015... y los mappers que la miran)
-  dummy(a) { if ((a >= 0x2000 && a < 0x4020)) this.rd(a); }
+  // (en el modo «mapper real» todas: el cartucho ve cada ciclo de bus, y así cada acceso cae en su ciclo)
+  dummy(a) { if ((a >= 0x2000 && a < 0x4020) || this.bus.real) this.rd(a); }
 
   adc(m) { const r = this.a + m + this.c; this.v = (~(this.a ^ m) & (this.a ^ r) & 0x80) ? 1 : 0; this.c = r > 0xFF ? 1 : 0; this.a = this.nz(r & 0xFF); }
   cmp(r, m) { const t = r - m; this.c = t >= 0 ? 1 : 0; this.nz(t & 0xFF); }

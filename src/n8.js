@@ -13,6 +13,7 @@ const { CPU } = require('./cpu');
 const { PPU } = require('./ppu');
 const { APU } = require('./apu');
 const { MAPPERS, NOMBRES } = require('./mappers');
+const { MapperReal } = require('./mapper_real');
 const { F1, N1 } = require('./mappers_f1');
 for (const k in F1) if (!MAPPERS[k]) { MAPPERS[k] = F1[k]; NOMBRES[k] = N1[k]; }
 const { F2, N2 } = require('./mappers_f2');
@@ -139,6 +140,15 @@ class N8 {
     this.apu = new APU(this);
     this.ppuCyc = 0;                   // ciclos de CPU que ya corrieron la PPU y la APU
     this.dots = 0;                     // puntos de PPU desde el encendido (para el filtro A12 del MMC3)
+    // modo «mapper real» (src/mapper_real.js): el Verilog del OpenFirmware hace de cartucho
+    this.realOn = false;               // usarlo cuando haya modelo para el mapper del juego
+    this.modelos = null;               // Modelos (carpeta de real/construir.py)
+    this.realMhz = 0;                  // reloj clk de la FPGA (0 = automático: 50 MHz, o 25 si el mapper no lo usa)
+    this.real = null;                  // MapperReal del juego en marcha
+    this.irqLog = null;                // registro de IRQ del último juego en modo real
+    this.ppuT = 0;                     // instante (relojes maestros) del acceso de la PPU en curso
+    this.enCiclo = false;              // dentro de un ciclo de CPU del modo real (lecturas de las DMA)
+    this.s = 0; this.k = 0;            // ciclo en que empezó la instrucción y accesos que lleva
     this.on = false;
     this.onEvento = null;              // (tipo, dato): 'juego', 'menu', 'sin_mapper', 'cuelgue'
     this.setModo('nes');
@@ -167,7 +177,9 @@ class N8 {
   desmontar() { this.disk = null; this.sd = new SD(null); }
 
   // ------------------------------------------------------------------ encendido / reset
+  quitarReal() { if (this.real) { this.real.destruir(); this.real = null; } }
   encender() {
+    this.quitarReal();
     this.ram.fill(0); this.cpld.fill(0); this.fpga.fill(0); this.sel = 0; this.m4402 = -1; this.spiLibre = 0;
     this.cpld[10] = 1;          // la consola lo lee a 01 al arrancar el OS (la BIOS no lo toca)
     this.prgram.fill(0); this.ciram.fill(0);
@@ -189,6 +201,7 @@ class N8 {
     if (!largo && this.mapper && this.mapper.resetJuego && this.mapper.resetJuego()) {
       this.cpu.irqLine = 0; this.ppu.reset(); this.apu.reset(); this.cpu.reset(); return;
     }
+    this.quitarReal();
     this.mapper = null; this.mapperNum = 0xFF; this.sinMapper = null; this.aplicarExp();
     this.cpu.irqLine = 0;
     this.ppu.reset(); this.apu.reset();
@@ -200,6 +213,7 @@ class N8 {
   // ------------------------------------------------------------------ tiempo
   // Pone la PPU, la APU y los relojes del mapper al día hasta el ciclo `hasta` de la CPU.
   sync(hasta) {
+    if (this.real) return;             // en el modo real la PPU y la APU avanzan ciclo a ciclo (cicloReal)
     const ppu = this.ppu, apu = this.apu, m = this.mapper, mc = m && m.needsClock;
     while (this.ppuCyc < hasta) {
       ppu.tick(); ppu.tick(); ppu.tick(); this.dots += 3;
@@ -217,8 +231,17 @@ class N8 {
     ppu.frameDone = false;
     const lim = cpu.cycles + 40000;
     while (!ppu.frameDone && cpu.cycles < lim) {
-      cpu.step();
-      this.sync(cpu.cycles);
+      if (this.real) {
+        // cada acceso de la instrucción va en su ciclo: el primero en `s`, el siguiente en `s + 1`... (las
+        // interrupciones empiezan con 2 ciclos sin acceso)
+        this.s = cpu.cycles;
+        this.k = (cpu.stall === 0 && ((cpu.nmiPending && !cpu.nmiTarde) || (cpu.irqLine && !cpu.iPoll))) ? 2 : 0;
+        cpu.step();
+        if (this.real) this.syncReal(cpu.cycles); else this.sync(cpu.cycles);
+      } else {
+        cpu.step();
+        this.sync(cpu.cycles);
+      }
     }
   }
 
@@ -248,8 +271,54 @@ class N8 {
   ntWrite(a, v) { if (this.mapper) { this.mapper.ntWrite(a, v); return; } this.ciram[a & 0x7FF] = v; }
   a12(a) { if (this.mapper) this.mapper.a12(a); }
 
+  // ------------------------------------------------------------------ modo real: un ciclo de bus cada vez
+  // Un ciclo de CPU: el cartucho (el modelo) ve la dirección y M2, la PPU da sus 3 puntos y la APU uno.
+  cicloReal(a, lee, v) {
+    const R = this.real, c = Math.max(this.ppuCyc, this.s + this.k);
+    this.k++;
+    this.syncReal(c);
+    if (this.real !== R) return lee ? this.read0(a) : this.write0(a, v);
+    this.enCiclo = true;
+    R.empezar(c, a, lee, v);
+    this.ppuT = 12 * c;
+    let r = 0;
+    if (a < 0x4020) { if (lee) r = this.read0(a); else this.write0(a, v); }    // RAM, PPU, APU y mandos
+    this.punto(c, 0);                        // el primer punto cae con M2 alto, antes de tomar el dato
+    if (a >= 0x4020) { if (lee) { r = R.leer(a); if (r < 0) r = a >> 8; } else R.escribir(a, v); }
+    if (lee && R.miraDato) R.dato(r);
+    this.punto(c, 1); this.punto(c, 2);
+    this.apu.run(1);
+    this.ppuCyc = c + 1;
+    this.enCiclo = false;
+    return r;
+  }
+  // ciclos sin acceso conocido (internos de la instrucción, DMA): dirección 0, lectura
+  syncReal(hasta) {
+    const R = this.real;
+    while (this.ppuCyc < hasta && this.real === R) {
+      const c = this.ppuCyc;
+      this.enCiclo = true;
+      R.empezar(c, 0, true, 0);
+      this.punto(c, 0); this.punto(c, 1); this.punto(c, 2);
+      this.apu.run(1);
+      this.ppuCyc = c + 1;
+      this.enCiclo = false;
+    }
+  }
+  punto(c, j) { this.ppuT = 12 * c + 2 + 4 * j; this.ppu.tick(); this.dots++; if (this.real) this.real.mirarIrq(); }
+  // lecturas dentro de un ciclo (DMA del DMC y de sprites): el cartucho las da sin mover M2
+  leerAnidado(a) { return a < 0x4020 ? this.read0(a) : this.real.mirar(a); }
+
   // ------------------------------------------------------------------ bus de la CPU
   read(a) {
+    if (this.real) return this.enCiclo ? this.leerAnidado(a) : this.cicloReal(a, true, 0);
+    return this.read0(a);
+  }
+  write(a, v) {
+    if (this.real) { if (this.enCiclo) { if (a < 0x4020) this.write0(a, v); return; } this.cicloReal(a, false, v); return; }
+    this.write0(a, v);
+  }
+  read0(a) {
     if (a < 0x2000) return this.ram[a & 0x7FF];
     if (a < 0x4000) { this.sync(this.cpu.cycles - 1); return this.ppu.readReg(a); }
     if (a < 0x4020) {
@@ -267,7 +336,7 @@ class N8 {
     if (this.mapper) { if (a < 0x8000) this.sync(this.cpu.cycles - 1); return this.mapper.read(a); }
     return this.readCart(a);
   }
-  write(a, v) {
+  write0(a, v) {
     if (a < 0x2000) { this.ram[a & 0x7FF] = v; return; }
     if (a < 0x4000) { this.sync(this.cpu.cycles - 1); this.ppu.writeReg(a, v); return; }
     if (a < 0x4020) {
@@ -364,7 +433,7 @@ class N8 {
       }
     } else if (p === 2) {
       if (this.configurando && this.m4402 === 5 && v === 3) {
-        this.configurando = false; this.fpga.fill(0); this.mapper = null;
+        this.configurando = false; this.fpga.fill(0); this.mapper = null; this.quitarReal();
       }
       this.m4402 = v;
     } else this.cfgBytes++;
@@ -375,6 +444,20 @@ class N8 {
     const chrSize = chrRam ? 0x8000 : ((this.fpga[133] & 0x3F) + 1) * 0x2000;
     const f = MAPPERS[m];
     this.mapperNum = m;
+    if (this.realOn && this.modelos) {
+      const mod = this.modelos.buscar(m);
+      if (mod) {
+        try {
+          const regs = [[132, this.fpga[132]], [133, this.fpga[133]], [134, this.fpga[134]], [136, this.fpga[136]],
+            [137, this.fpga[137]], [131, m]];
+          this.real = new MapperReal(mod, this, { mapper: m, regs }, REGIONES[this.region].cpu, this.realMhz);
+          this.mapper = this.real; this.irqLog = this.real.irqLog;
+          this.aplicarExp();
+          this.evento('juego', { mapper: m, nombre: NOMBRES[m] || `Mapper ${m}`, real: mod });
+          return;
+        } catch (e) { this.real = null; this.evento('real_error', { mapper: m, error: e.message }); }
+      } else this.evento('real_sin_modelo', m);
+    }
     if (!f) { this.sinMapper = m; this.evento('sin_mapper', m); this.mapper = new (require('./mappers').Mapper)(this.ctx(prgSize, chrSize, chrRam)); this.on = false; return; }
     this.mapper = f(this.ctx(prgSize, chrSize, chrRam));
     this.aplicarExp();

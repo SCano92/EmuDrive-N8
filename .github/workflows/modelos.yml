@@ -1,0 +1,74 @@
+# Modelos del modo «mapper real» (real/construir.py): el Verilog del OpenFirmware pasado por Verilator y Emscripten.
+# Se lanza a mano (Actions → Modelos del mapper real → Run workflow) y deja los .js/.json en un artefacto de la
+# ejecución («modelos-mapper-real»), para descargarlo y descomprimirlo en la carpeta de modelos de EmuDrive.
+# No publica ninguna versión (release).
+name: Modelos del mapper real
+
+on:
+  workflow_dispatch:
+    inputs:
+      repositorio:
+        description: 'Repositorio del OpenFirmware'
+        default: 'LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion'
+      rama:
+        description: 'Rama, etiqueta o commit'
+        default: 'main'
+      mappers:
+        description: 'Mappers, separados por espacios (cada uno, su instancia sola)'
+        default: '0 1 4'
+      rbf:
+        description: 'RBF enteros, separados por espacios (opcional; mucho más lentos)'
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  modelos:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: EmuDrive
+        uses: actions/checkout@v4
+
+      - name: OpenFirmware
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repositorio }}
+          ref: ${{ inputs.rama }}
+          path: of
+
+      - name: Verilator
+        run: sudo apt-get update -q && sudo apt-get install -y -q verilator && verilator --version
+
+      - name: Emscripten
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+          "$HOME/emsdk/emsdk" install latest
+          "$HOME/emsdk/emsdk" activate latest
+
+      - name: Construir los modelos
+        env:
+          MAPPERS: ${{ inputs.mappers }}
+          RBFS: ${{ inputs.rbf }}
+        run: |
+          source "$HOME/emsdk/emsdk_env.sh"
+          args=()
+          for m in $MAPPERS; do args+=(--mapper "$m"); done
+          for r in $RBFS; do args+=(--rbf "$r"); done
+          python3 -I real/construir.py --of of --salida modelos "${args[@]}"
+
+      - name: Probar los modelos con las ROM sintéticas del OpenFirmware
+        env:
+          MAPPERS: ${{ inputs.mappers }}
+        run: |
+          mkdir -p roms
+          for m in $MAPPERS; do
+            python3 -I of/tools/n8sim/fuzz/romgen.py "$m" "roms/m$m.nes" --pasos 200 || continue
+            node real/prueba.js --modelos modelos "roms/m$m.nes" --cuadros 60 || true
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: modelos-mapper-real
+          path: modelos/
