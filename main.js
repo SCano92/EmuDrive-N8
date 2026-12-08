@@ -61,6 +61,19 @@ function menu() {
       radio('Modo Dendy / famiclón (50 Hz)', 'modo', 'dendy'),
       { type: 'separator' },
       check('Sonido de expansión del cartucho (VRC6, Namco 163, 5B)', 'exp'),
+      { type: 'separator' },
+      { label: 'Mapper real (Verilog del OpenFirmware)', submenu: [
+        check('Usar el mapper real cuando haya modelo (más lento)', 'real', { accelerator: 'CmdOrCtrl+Shift+V' }),
+        { label: estado.modelosInfo || '(sin modelos)', enabled: false },
+        { label: 'Elegir la carpeta de modelos…', click: elegirModelos },
+        { label: 'Volver a cargar los modelos', click: () => enviar('recargarModelos') },
+        { type: 'separator' },
+        radio('Reloj de la FPGA: automático (50 MHz, o 25 si el mapper no usa clk)', 'realMhz', 0),
+        radio('Reloj de la FPGA: 50 MHz (como el cartucho)', 'realMhz', 50),
+        radio('Reloj de la FPGA: 25 MHz (más rápido, tiempos menos finos)', 'realMhz', 25),
+        { type: 'separator' },
+        { label: 'Guardar el registro de IRQ (CSV)…', enabled: !!estado.hayIrq, click: guardarIrq },
+      ] },
     ] },
     { label: 'Vídeo', submenu: [
       radio('Tamaño ×1', 'escala', 1, { accelerator: 'CmdOrCtrl+1' }),
@@ -121,6 +134,16 @@ async function elegirBios() {
   fs.mkdirSync(DATOS(), { recursive: true });
   fs.writeFileSync(path.join(DATOS(), 'N8BIOS.BIN'), d);
   enviar('bios', path.join(DATOS(), 'N8BIOS.BIN'));
+}
+async function elegirModelos() {
+  const r = await dialog.showOpenDialog(win, { title: 'Elegir la carpeta de modelos del mapper real (la que crea real/construir.py)',
+    properties: ['openDirectory'] });
+  if (!r.canceled && r.filePaths[0]) enviar('set', { modelos: r.filePaths[0] });
+}
+async function guardarIrq() {
+  const r = await dialog.showSaveDialog(win, { title: 'Guardar el registro de IRQ del mapper real', defaultPath: 'irq.csv',
+    filters: [{ name: 'CSV', extensions: ['csv'] }] });
+  if (!r.canceled && r.filePath) enviar('irqCsv', r.filePath);
 }
 async function elegirPaleta() {
   const r = await dialog.showOpenDialog(win, { title: 'Cargar una paleta', filters: [{ name: 'Paleta', extensions: ['pal'] }], properties: ['openFile'] });
