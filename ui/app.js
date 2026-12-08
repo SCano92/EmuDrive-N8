@@ -62,7 +62,12 @@ n8.setModo(A.modo); n8.setExp(A.exp);
 
 // ------------------------------------------------------------------ mapper real
 const modelos = new Modelos();
-function carpetaModelos() { return A.modelos || path.join(__dirname, '..', 'modelos'); }
+// por defecto: la carpeta modelos junto a «EmuDrive N8.exe» (el .zip la trae con todos los mappers) o, desde el código,
+// la de real/construir.py en la raíz del repositorio
+function carpetaModelos() {
+  if (A.modelos) return A.modelos;
+  return __dirname.includes('app.asar') ? path.join(path.dirname(process.execPath), 'modelos') : path.join(__dirname, '..', 'modelos');
+}
 async function cargarModelos(avisar) {
   await modelos.cargar(carpetaModelos());
   n8.modelos = modelos; n8.realOn = !!A.real; n8.realMhz = A.realMhz || 0;

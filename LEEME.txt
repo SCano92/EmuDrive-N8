@@ -88,9 +88,9 @@ Mapper real (Consola -> Mapper real, Ctrl+Mayus+V)
 --------------------------------------------------
 En lugar de los mappers de EmuDrive, el Verilog del OpenFirmware pasado por Verilator a WebAssembly, pin a pin y
 con el reloj de la FPGA: para probar un cambio del Verilog sin Quartus ni microSD y ver en que ciclo sube la IRQ
-(Guardar el registro de IRQ, en CSV). El zip trae ya los modelos de los 196 mappers (en resources\app\modelos,
-hechos con el OpenFirmware f3e93d4). Con otra carpeta (Elegir la carpeta de modelos) solo se usan los mappers que
-tengan modelo y los demas van en modo rapido. Va mucho mas lento (de ~9 a ~24 fps) y el sonido se corta. No lee
+(Guardar el registro de IRQ, en CSV). El zip trae ya los modelos de los 196 mappers (en la carpeta modelos,
+junto a EmuDrive N8.exe, hechos con el OpenFirmware f3e93d4). Con otra carpeta (Elegir la carpeta de modelos)
+solo se usan los mappers que tengan modelo y los demas van en modo rapido. Va mucho mas lento (de ~9 a ~24 fps) y el sonido se corta. No lee
 los .RBF: simula el Verilog de un commit. Los modelos se crean con real/construir.py (ver real/LEEME.md en GitHub).
 
 Novedades de la 1.13
