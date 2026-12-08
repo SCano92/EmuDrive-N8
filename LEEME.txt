@@ -1,4 +1,4 @@
-EmuDrive N8 1.12
+EmuDrive N8 1.13
 ================
 
 Emulador del cartucho EverDrive N8 (clon) para Windows. Arranca con TU BIOS, lee la imagen (.img) de tu microSD
@@ -88,9 +88,17 @@ Mapper real (Consola -> Mapper real, Ctrl+Mayus+V)
 --------------------------------------------------
 En lugar de los mappers de EmuDrive, el Verilog del OpenFirmware pasado por Verilator a WebAssembly, pin a pin y
 con el reloj de la FPGA: para probar un cambio del Verilog sin Quartus ni microSD y ver en que ciclo sube la IRQ
-(Guardar el registro de IRQ, en CSV). Solo se usa en los mappers que tengan modelo en la carpeta de modelos; los
-demas van en modo rapido. Va mucho mas lento (de ~9 a ~24 fps) y el sonido se corta. No lee los .RBF: simula el
-Verilog de un commit. Los modelos se crean con real/construir.py (ver real/LEEME.md en GitHub).
+(Guardar el registro de IRQ, en CSV). El zip trae ya los modelos de los 196 mappers (en resources\app\modelos,
+hechos con el OpenFirmware f3e93d4). Con otra carpeta (Elegir la carpeta de modelos) solo se usan los mappers que
+tengan modelo y los demas van en modo rapido. Va mucho mas lento (de ~9 a ~24 fps) y el sonido se corta. No lee
+los .RBF: simula el Verilog de un commit. Los modelos se crean con real/construir.py (ver real/LEEME.md en GitHub).
+
+Novedades de la 1.13
+--------------------
+  - Modo mapper real (Consola -> Mapper real): el Verilog del OpenFirmware, pasado por Verilator a WebAssembly,
+    hace de cartucho pin a pin. Registro de IRQ en CSV (ciclo, cuadro, linea y punto). Ver "Mapper real".
+  - MMC3 (mapper 4): la PRG-RAM de $6000 empieza apagada hasta que el juego escribe $A001 con el bit 7, como el
+    Verilog; si el juego escribe $8000 con el bit 5 (MMC6, StarTropics) queda encendida.
 
 Novedades de la 1.12 (medido en una consola con el Diagnostico N8 1.1)
 ---------------------------------------------------------------------
