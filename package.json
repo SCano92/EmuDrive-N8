@@ -18,6 +18,6 @@
   },
   "scripts": {
     "start": "electron .",
-    "empaquetar": "electron-packager . \"EmuDrive N8\" --platform=win32 --arch=x64 --out=dist --overwrite --ignore=\"^/tests\" --ignore=\"^/dist\" --app-copyright=\"GPL-3.0-or-later\""
+    "empaquetar": "electron-packager . \"EmuDrive N8\" --platform=win32 --arch=x64 --out=dist --overwrite --ignore=\"^/tests\" --ignore=\"^/dist\" --ignore=\"^/modelos\" --app-copyright=\"GPL-3.0-or-later\""
   }
 }
