@@ -1,4 +1,4 @@
-EmuDrive N8 1.13.1
+EmuDrive N8 1.13.2
 ==================
 
 Emulador del cartucho EverDrive N8 (clon) para Windows. Arranca con TU BIOS, lee la imagen (.img) de tu microSD
@@ -92,6 +92,12 @@ con el reloj de la FPGA: para probar un cambio del Verilog sin Quartus ni microS
 junto a EmuDrive N8.exe, hechos con el OpenFirmware f3e93d4). Con otra carpeta (Elegir la carpeta de modelos)
 solo se usan los mappers que tengan modelo y los demas van en modo rapido. Va mucho mas lento (de ~9 a ~24 fps) y el sonido se corta. No lee
 los .RBF: simula el Verilog de un commit. Los modelos se crean con real/construir.py (ver real/LEEME.md en GitHub).
+
+Novedades de la 1.13.2
+----------------------
+  - El v13 de fabrica y los OS basados en el (como MGR NES OS) ya no cuelgan EmuDrive ("La CPU se ha parado"):
+    su OS.BIN va cifrado y lo descifra el 255.RBF de fabrica, que EmuDrive no emula. Ahora sale un aviso que lo
+    explica y recomienda el OpenFirmware. Ver "Sistemas del cartucho".
 
 Novedades de la 1.13.1
 ----------------------
