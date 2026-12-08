@@ -153,10 +153,13 @@ class MMC3 extends Mapper {
   }
   writeReg(a, v) {
     switch (a & 0xE001) {
-      case 0x8000: this.sel = v; this.upd(); break;
+      case 0x8000:
+        this.sel = v; this.upd();
+        if (this.protA001 && (v & 0x20)) { this.protA001 = false; this.wramOn = this.wramWr = true; }   // MMC6
+        break;
       case 0x8001: this.R[this.sel & 7] = v; this.upd(); break;
       case 0xA000: if (!this.four) this.mirror((v & 1) ? 'h' : 'v'); break;
-      case 0xA001: this.wramOn = !!(v & 0x80); this.wramWr = !(v & 0x40); break;
+      case 0xA001: if (this.protA001 !== false) { this.wramOn = !!(v & 0x80); this.wramWr = !(v & 0x40); } break;
       case 0xC000: this.latch = v; break;
       case 0xC001: this.cnt = 0; this.reload = true; break;
       case 0xE000: this.en = false; this.setIrq(false); break;
@@ -662,8 +665,13 @@ class MMC5 extends Mapper {
 const LEN5 = [10,254,20,2,40,4,80,6,160,8,60,10,14,12,26,14,12,16,24,18,48,20,96,22,192,24,72,26,16,28,32,30];
 const DUTY5 = [[0,1,0,0,0,0,0,0],[0,1,1,0,0,0,0,0],[0,1,1,1,1,0,0,0],[1,0,0,1,1,1,1,1]];
 
+// Mapper 4, como el Verilog del OpenFirmware (mapper_mmc3.v: a001 = 0 al encender, prot_a001 = M4 && !mmc6): la
+// PRG-RAM de $6000 empieza apagada hasta que el juego escribe $A001 con el bit 7. Si escribe $8000 con el bit 5 (MMC6,
+// StarTropics), queda encendida y $A001 ya no la toca. Los demás mappers que usan esta clase no cambian.
+function mmc3PrgRamApagada(m) { m.wramOn = false; m.protA001 = true; return m; }
+
 const MAPPERS = {
-  0: c => new NROM(c), 1: c => new MMC1(c), 2: c => new UxROM(c), 3: c => new CNROM(c), 4: c => new MMC3(c),
+  0: c => new NROM(c), 1: c => new MMC1(c), 2: c => new UxROM(c), 3: c => new CNROM(c), 4: c => mmc3PrgRamApagada(new MMC3(c)),
   7: c => new AxROM(c), 9: c => new MMC2(c, false), 10: c => new MMC2(c, true), 11: c => new ColorDreams(c),
   19: c => new N163(c), 24: c => new VRC6(c, false), 26: c => new VRC6(c, true), 31: c => new M31(c),
   34: c => new M34(c), 66: c => new GxROM(c), 69: c => new FME7(c), 71: c => new Camerica(c),
@@ -674,4 +682,4 @@ const NOMBRES = { 0: 'NROM', 1: 'MMC1', 2: 'UxROM', 3: 'CNROM', 4: 'MMC3', 7: 'A
   19: 'Namco 163', 24: 'VRC6a', 26: 'VRC6b', 31: 'NSF (31)', 34: 'BNROM/NINA-001', 66: 'GxROM', 69: 'FME-7 / 5B', 71: 'Camerica',
   5: 'MMC5', 13: 'CPROM', 105: 'NES-EVENT', 118: 'TxSROM', 119: 'TQROM', 185: 'CNROM protegido', 206: 'DxROM / Namco 118' };
 
-module.exports = { MAPPERS, NOMBRES, Mapper };
+module.exports = { MAPPERS, NOMBRES, Mapper, MMC3 };
