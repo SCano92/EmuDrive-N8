@@ -150,7 +150,7 @@ class N8 {
     this.enCiclo = false;              // dentro de un ciclo de CPU del modo real (lecturas de las DMA)
     this.s = 0; this.k = 0;            // ciclo en que empezó la instrucción y accesos que lleva
     this.on = false;
-    this.onEvento = null;              // (tipo, dato): 'juego', 'menu', 'sin_mapper', 'cuelgue'
+    this.onEvento = null;              // (tipo, dato): 'juego', 'menu', 'sin_mapper', 'cuelgue', 'os_protegido'
     this.setModo('nes');
   }
 
@@ -377,7 +377,13 @@ class N8 {
     if (a >= 0x8000) {
       if (!this.biosOff()) return this.bios ? this.bios[a & 0x3FFF] : 0xFF;
       if (this.configurando) return 0xFF;
-      return this.prgram[0x18000 | (a & 0x7FFF)];
+      const v = this.prgram[0x18000 | (a & 0x7FFF)];
+      // OS de fábrica protegido (v13 y los que se basan en él): empieza por $EA en $8000 y lo descifra el cargador
+      // del 255.RBF de fábrica, que EmuDrive no tiene. Sin él, la CPU correría código cifrado: se para y lo avisa.
+      if (v === 0xEA && a === 0x8000 && this.cpu.pc === 0x8000 && !this.cpu.jammed) {
+        this.cpu.jammed = true; this.evento('os_protegido');
+      }
+      return v;
     }
     return a >> 8;
   }

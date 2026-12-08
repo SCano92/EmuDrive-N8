@@ -55,7 +55,8 @@ npm run empaquetar     # crea dist/EmuDrive N8-win32-x64
 - El reproductor NSF del OpenFirmware (107.RBF), con los niveles de canal iguales al Verilog muestra a muestra.
 
 Los `.RBF` de la SD no se ejecutan: los mappers van programados dentro de EmuDrive. Los sistemas de fábrica del
-cartucho (Krikzz 1.24, vtx 1.25/1.26) arrancan pero no lanzan juegos.
+cartucho (Krikzz 1.24, vtx 1.25/1.26) arrancan pero no lanzan juegos. El v13 de fábrica y los OS basados en él
+(como MGR NES OS) no arrancan: van cifrados y los descifra el 255.RBF de fábrica. EmuDrive lo detecta y lo avisa.
 
 ## Precisión
 

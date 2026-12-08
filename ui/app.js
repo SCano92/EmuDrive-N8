@@ -56,6 +56,10 @@ n8.onEvento = (t, d) => {
   else if (t === 'sin_mapper') {
     $('b_juego').textContent = `Mapper ${d} (sin soporte)`;
     aviso(`Este juego usa el <b>mapper ${d}</b>, que EmuDrive N8 todavía no tiene.<br>Pulsa <kbd>Ctrl</kbd>+<kbd>R</kbd> (RESET) para volver al menú.`, true, 0);
+  } else if (t === 'os_protegido') {
+    $('b_juego').textContent = 'OS de fábrica protegido';
+    aviso('El <b>OS.BIN</b> de la tarjeta es un sistema de fábrica protegido (el v13 o uno basado en él, como MGR NES OS).<br>' +
+      'Solo arranca con el cargador del 255.RBF de fábrica, que EmuDrive N8 no tiene: usa el OpenFirmware.', true, 0);
   } else if (t === 'cuelgue') aviso(`La CPU se ha parado (opcode $${d.op.toString(16).toUpperCase()} en $${d.pc.toString(16).toUpperCase()}). Pulsa RESET.`, true, 0);
 };
 n8.setModo(A.modo); n8.setExp(A.exp);
