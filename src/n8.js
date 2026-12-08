@@ -21,7 +21,7 @@ for (const k in F2) if (!MAPPERS[k] || k === '206') { MAPPERS[k] = F2[k]; NOMBRE
 if (!MAPPERS[155]) { MAPPERS[155] = MAPPERS[1]; NOMBRES[155] = N2[155]; }
 const { F3, N3 } = require('./mappers_f3');
 for (const k in F3) if (!MAPPERS[k]) { MAPPERS[k] = F3[k]; NOMBRES[k] = N3[k]; }
-if (!MAPPERS[220]) { MAPPERS[220] = MAPPERS[4]; NOMBRES[220] = N3[220]; }
+if (!MAPPERS[220]) { const { MMC3 } = require('./mappers'); MAPPERS[220] = c => new MMC3(c); NOMBRES[220] = N3[220]; }
 // 31: el reproductor NSF del 107.RBF (nsf4): bancos, chips de sonido (reg 134, bits 2, 4, 5, 6), RAM en $5400
 { const { NSFX } = require('./nsf_exp'); MAPPERS[31] = c => new NSFX(c); NOMBRES[31] = 'NSF (31)'; }
 

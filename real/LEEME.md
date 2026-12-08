@@ -76,8 +76,9 @@ del nivel que entra al DAC del cartucho, con una escala aproximada.
 
 - **NROM y MMC1**: con las ROM de `romgen.py` (300 escrituras al azar), bancos, espejado, imagen y RAM iguales en los
   dos modos.
-- **MMC3, bancos**: iguales en las 300 escrituras. Solo cambia la PRG-RAM de `$6000`: el Verilog la tiene apagada
-  al encender hasta que el juego escribe `$A001` con el bit 7, y el modo rápido la deja encendida.
+- **MMC3, bancos**: iguales en las 300 escrituras. La PRG-RAM de `$6000` también desde que el modo rápido la deja
+  apagada al encender hasta que el juego escribe `$A001` con el bit 7, como el Verilog (y encendida del todo si
+  escribe `$8000` con el bit 5, el MMC6).
 - **MMC3, IRQ** (`rom_irq_mmc3.py`: contador a 20, BG en `$0000` y sprites en `$1000`, 60 cuadros): las 642 IRQ caen en la misma línea
   en los dos modos. En el real suben **1 punto más tarde** (punto 262 en lugar de 261: el filtro de A12 del Verilog) y
   la línea queda alta ~2,5 puntos más.
