@@ -110,7 +110,7 @@ def sonido(rtl, tmp, inf, nombre, tb, mods, que, estimulo, pref):
         inf.append(f'- {nombre}: no está en este OpenFirmware ({", ".join(faltan)}): no se compara.'); return True
     shutil.copy(f'{AQUI}/{estimulo}', tmp)
     vvp = f'{tmp}/{que}.vvp'
-    otros = [f'{rtl}/{x}' for x in sorted(os.listdir(rtl)) if x.endswith('.v') and x != 'n8_top.v' and x not in mods] if que == 'nsf' else []
+    otros = [f'{rtl}/{x}' for x in sorted(os.listdir(rtl)) if x.endswith('.v') and x != 'n8_top.v' and x not in mods] if que in ('nsf', 'nsf7', 'nsf9') else []
     r = corre(['iverilog', '-g2012', '-o', vvp, f'{AQUI}/{tb}', *[f'{rtl}/{m}' for m in mods], *otros], tmp)
     if r.returncode:
         inf.append(f'- {nombre}: **el Verilog no compila**: `{r.stderr.strip()[:300]}`'); return False
@@ -161,6 +161,11 @@ def main():
         ok &= sonido(rtl, tmp, inf, 'VRC7 (FM)', 'tb_fm.v', ['vrc7_fm.v', 'vrc7_tables.v'], 'fm', 'fm.txt', 'S')
         ok &= sonido(rtl, tmp, inf, 'FDS', 'tb_fds.v', ['snd_fds.v'], 'fds', 'fds.txt', 'O')
         ok &= sonido(rtl, tmp, inf, 'Niveles del reproductor NSF', 'tb_nsf.v', ['mapper_nsf.v', 'nsf_niveles.v', 'snd_n163.v'], 'nsf', 'nsf.txt', 'R')
+        ok &= sonido(rtl, tmp, inf, 'Reproductor NSF con VRC7 (108.RBF): sonido', 'tb_nsf7.v', ['mapper_nsf_vrc7.v', 'mapper_nsf.v'], 'nsf7', 'nsf7.txt', 'S')
+        ok &= sonido(rtl, tmp, inf, 'Reproductor NSF con VRC7 (108.RBF): niveles F1-F6 y $5803', 'tb_nsf7.v', ['mapper_nsf_vrc7.v', 'mapper_nsf.v'], 'nsf7', 'nsf7.txt', 'R')
+        ok &= sonido(rtl, tmp, inf, 'Reproductor NSF con FDS (109.RBF): sonido', 'tb_nsf9.v', ['mapper_nsf_fds.v', 'mapper_nsf.v'], 'nsf9', 'nsf9.txt', 'S')
+        ok &= sonido(rtl, tmp, inf, 'Reproductor NSF con FDS (109.RBF): nivel del FDS ($583E)', 'tb_nsf9.v', ['mapper_nsf_fds.v', 'mapper_nsf.v'], 'nsf9', 'nsf9.txt', 'R')
+        ok &= sonido(rtl, tmp, inf, 'Reproductor NSF con FDS (109.RBF): bancos de $6000-$FFFF', 'tb_nsf9.v', ['mapper_nsf_fds.v', 'mapper_nsf.v'], 'nsf9', 'nsf9.txt', 'P')
         inf.append('')
         paso('cobertura'); ok &= cobertura(of, tmp, inf)
     inf.append('**Resultado: todo coincide.**' if ok else '**Resultado: hay diferencias.** EmuDrive no se comporta igual que este OpenFirmware en lo marcado arriba.')

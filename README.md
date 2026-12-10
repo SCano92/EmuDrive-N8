@@ -55,7 +55,8 @@ npm run empaquetar     # crea dist/EmuDrive N8-win32-x64
   (551 secuencias, todas iguales).
 - Los registros de la FPGA del menú de la 1.2.0: la fila elegida en rojo y la línea de información del juego.
 - Sonido de VRC6, VRC7 (FM), Namco 163, Sunsoft 5B, MMC5 y FDS; EEPROM de Bandai; Famicom Disk System.
-- El reproductor NSF del OpenFirmware (107.RBF), con los niveles de canal iguales al Verilog muestra a muestra.
+- El reproductor NSF del OpenFirmware (107.RBF), con los niveles de canal iguales al Verilog muestra a muestra, y los
+  del VRC7 (108.RBF) y del FDS (109.RBF), comprobados contra el Verilog en `verificar/`.
 
 Los `.RBF` de la SD no se ejecutan: los mappers van programados dentro de EmuDrive. Los sistemas de fábrica del
 cartucho (Krikzz 1.24, vtx 1.25/1.26) arrancan pero no lanzan juegos. El v13 de fábrica y los OS basados en él

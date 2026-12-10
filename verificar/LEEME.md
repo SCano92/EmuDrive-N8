@@ -4,7 +4,10 @@ Compara EmuDrive con el Verilog del [OpenFirmware](https://github.com/LuiskAycar
 
 - **Mappers** (`tb.v` / `js_mapper.js`): la misma secuencia de escrituras al azar en el Verilog (iverilog) y en EmuDrive;
   después de cada una, los bancos de PRG y CHR y el espejado tienen que coincidir.
-- **Sonido** (`tb_fm.v`, `tb_fds.v`, `tb_nsf.v` / `js_sonido.js`): VRC7, FDS y los niveles del reproductor NSF, muestra a muestra.
+- **Sonido** (`tb_fm.v`, `tb_fds.v`, `tb_nsf.v`, `tb_nsf7.v`, `tb_nsf9.v` / `js_sonido.js`): VRC7, FDS, los niveles del
+  reproductor NSF, el reproductor del 108.RBF (VRC7: cada cambio de la salida y los niveles F1-F6) y el del 109.RBF
+  (FDS: cada cambio de la salida, la barra FD en `$583E` y los bancos de `$6000-$FFFF`, también `$5FF6/$5FF7`),
+  muestra a muestra.
 - **Cobertura**: los mappers que el OpenFirmware manda a algún RBF (`hdl/tools/gen_maprout.py`) y EmuDrive no tiene.
 
 No comprueba los tiempos finos entre la CPU y la PPU, solo la lógica.
