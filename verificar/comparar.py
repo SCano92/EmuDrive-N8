@@ -4,13 +4,14 @@
 Uso:  python3 verificar/comparar.py --of RUTA_DEL_OPENFIRMWARE [--informe informe.md] [--titulo "..."]
 
   1. Mappers: la misma secuencia de escrituras al azar (250 por mapper y configuración) en el Verilog (iverilog, tb.v)
-     y en EmuDrive (js_mapper.js); después de cada una, los bancos de PRG, CHR y el espejado tienen que coincidir.
+     y en EmuDrive (js_mapper.js); después de cada una, los bancos de PRG, CHR y el espejado tienen que coincidir. Los
+     mappers con submapper NES 2.0 (OpenFirmware 1.2.0) se comparan también con cada submapper de SUBS.
   2. Sonido: VRC7 (FM), FDS y los niveles de canal del reproductor NSF (si el OpenFirmware lo tiene), muestra a muestra.
   3. Cobertura: los mappers que el OpenFirmware manda a algún RBF (hdl/tools/gen_maprout.py) y EmuDrive no tiene.
 
 Sale con 1 si algo no coincide. Necesita python3, node e iverilog. GPL-3.0-or-later.
 """
-import argparse, os, random, shutil, subprocess, sys, tempfile
+import argparse, os, random, re, shutil, subprocess, sys, tempfile
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 
@@ -32,7 +33,11 @@ MODS = {
  'mapper_mmc3:2': [192, 194, 195, 219, 248, 114, 121, 215, 208],
  # fase 3
  'mapper_scan4': [91, 117, 222], 'mapper35': [35], 'mapper_jy': [90, 209, 211], 'mapper_pirate': [59, 83, 253], 'mapper116': [116], 'mapper_vrc7': [85],
+ # NES 2.0 (OpenFirmware 1.2.0): mappers por encima de 255 y el CNROM con protección (submapper 4-7)
+ 'mapper_hp898f': [319], 'mapper_bs5': [286], 'mapper_coolboy': [268], 'mapper_cnrom': [185],
 }
+# submapper que se prueban además del 0 (solo si el módulo tiene la entrada `submapper`)
+SUBS = {21: [1, 2], 23: [1, 2, 3], 25: [1, 2, 3], 78: [1, 3], 185: [4, 5, 6, 7, 1], 268: [1]}
 AYUDA = ['a12_filter.v', 'vrc_irq.v', 'eeprom_24c0x.v', 'vrc7_fm.v', 'vrc7_tables.v']
 CHRSIZE = {'mapper_latch', 'mapper_misc4', 'mapper_txc', 'mapper_sachen243', 'mapper_bandaifcg', 'mapper_mmc3'}
 
@@ -47,16 +52,16 @@ def mappers(rtl, tmp, inf):
         base, _, grp = mod.partition(':')
         if not os.path.exists(f'{rtl}/{base}.v'):
             sin_modulo.append(f'{base}.v ({", ".join(map(str, ids))})'); continue
-        defs = ['-DMODULO=' + base] + (['-DCHRSIZE'] if base in CHRSIZE else []) + ([f'-DGRUPO={grp}'] if grp else [])
+        sm = re.search(r'input\s+wire\s+\[3:0\]\s+submapper', open(f'{rtl}/{base}.v').read()) is not None
+        defs = ['-DMODULO=' + base] + (['-DCHRSIZE'] if base in CHRSIZE else []) + ([f'-DGRUPO={grp}'] if grp else []) + (['-DSUBMAP'] if sm else [])
         vvp = f'{tmp}/tb_{base}{grp}.vvp'
         extra = [f'{rtl}/{x}' for x in AYUDA if os.path.exists(f'{rtl}/{x}')] + ([f'{rtl}/mapper_irqcpu.v'] if base == 'mapper_kaiser56' else [])
         r = corre(['iverilog', '-g2005', *defs, '-o', vvp, f'{AQUI}/tb.v', f'{rtl}/{base}.v', *extra], tmp)
         if r.returncode:
             fallos.append(f'`{base}.v` no compila: `{r.stderr.strip()[:300]}`'); mal += len(ids); continue
-        for mid in ids:
-            for cfg in (0x00, 0x01, 0x80):
+        for mid, sub, cfg in [(m, s, c) for m in ids for s in [0] + (SUBS.get(m, []) if sm else []) for c in (0x00, 0x01, 0x80)]:
                 if cfg == 0x80 and mid in (99, 234, 41, 46, 228, 133, 148, 79, 146, 113, 232, 11, 144): continue
-                random.seed(mid * 7 + cfg)
+                random.seed(mid * 7 + cfg + sub * 1000)
                 lin = []
                 for k in range(250):
                     z = random.random()
@@ -68,8 +73,8 @@ def mappers(rtl, tmp, inf):
                     if mid in (132, 173, 172, 136, 147, 36) and random.random() < 0.1: lin.append(f'R {0x4100:04x}')
                     lin.append(f'W {a:04x} {random.randrange(256):02x}'); lin.append('P')
                 open(f'{tmp}/estimulo.txt', 'w').write('\n'.join(lin) + '\n')
-                v = [x for x in corre(['vvp', '-n', vvp, f'+id={mid}', f'+cfg={cfg}'], tmp).stdout.split('\n') if x.startswith('P')]
-                j = corre(['node', f'{AQUI}/js_mapper.js', str(mid), str(cfg)], tmp)
+                v = [x for x in corre(['vvp', '-n', vvp, f'+id={mid & 0xFF}', f'+cfg={cfg}', f'+sub={sub}'], tmp).stdout.split('\n') if x.startswith('P')]
+                j = corre(['node', f'{AQUI}/js_mapper.js', str(mid), str(cfg), str(sub)], tmp)
                 if j.returncode:
                     fallos.append(f'mapper {mid}: EmuDrive da un error: `{j.stderr.strip()[:200]}`'); mal += 1; continue
                 j = [x for x in j.stdout.split('\n') if x.startswith('P')]
@@ -89,7 +94,7 @@ def mappers(rtl, tmp, inf):
                 ok = mal == 0 and len(v) == len(j) and len(v) > 0
                 if ok: bien += 1
                 else:
-                    mal_txt = f'mapper **{mid}** (cfg ${cfg:02X}): {mal} de {len(v)} pasos distintos'
+                    mal_txt = f'mapper **{mid}**{f" submapper {sub}" if sub else ""} (cfg ${cfg:02X}): {mal} de {len(v)} pasos distintos'
                     if prim: mal_txt += f'; el primero, el paso {prim[0]} (`{" ; ".join(prim[1])}`): Verilog `{prim[2]}`, EmuDrive `{prim[3]}`'
                     fallos.append(mal_txt)
     inf.append(f'### Mappers\n\n{bien} comparaciones iguales, {len(fallos)} distintas.\n')
@@ -129,6 +134,8 @@ def cobertura(of, tmp, inf):
         inf.append(f'### Mappers del OpenFirmware que EmuDrive no tiene\n\n`gen_maprout.py` falla: `{r.stderr.strip()[:300]}`\n'); return False
     d = open(f'{tmp}/MAPROUT.BIN', 'rb').read()
     rbf = {m: d[m] for m in range(256) if d[m] != 0xFF}
+    if len(d) >= 1024:          # sector 1 (OpenFirmware 1.2.0): mappers NES 2.0 256-767 en el byte 512 + mapper - 256
+        rbf.update({m: d[512 + m - 256] for m in range(256, 768) if d[512 + m - 256] != 0xFF})
     emu = set(int(x) for x in corre(['node', f'{AQUI}/lista_mappers.js'], tmp).stdout.split())
     falta = sorted(m for m in rbf if m not in emu)
     inf.append('### Mappers del OpenFirmware que EmuDrive no tiene\n')

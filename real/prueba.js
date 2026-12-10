@@ -35,7 +35,9 @@ function args() {
 function cargarRom(n8, rom, a) {
   if (rom.toString('latin1', 0, 4) !== 'NES\x1a') throw new Error('no es una ROM iNES');
   const prg16 = rom[4] || 1, chr8 = rom[5], b6 = rom[6], b7 = rom[7];
-  const mapper = (b6 >> 4) | (b7 & 0xF0);
+  // NES 2.0 (byte 7 D3-D2 = 10): byte 8 = bits 11-8 del mapper (D3-D0) y submapper (D7-D4), lo que el OS 1.2.0 manda en el reg 141
+  const n20 = (b7 & 0x0C) === 0x08, b8 = n20 ? rom[8] : 0;
+  const mapper = (b6 >> 4) | (b7 & 0xF0) | ((b8 & 15) << 8);
   const ini = 16 + ((b6 & 4) ? 512 : 0);
   n8.encender();
   n8.prgrom.fill(0xFF); n8.chr.fill(0);
@@ -44,7 +46,7 @@ function cargarRom(n8, rom, a) {
   if (a.ciclo0) { n8.cpu.cycles = n8.ppuCyc = a.ciclo0; }   // como si el OS lanzara el juego tras un rato en el menú
   n8.cpld[9] = 1;                                     // BIOS desconectada: el juego manda en $8000-$FFFF
   n8.fpga[132] = prg16 - 1; n8.fpga[133] = chr8 ? chr8 - 1 : 0xFF; n8.fpga[134] = b6 & 0x1B; n8.fpga[137] = 4;
-  n8.fpga[131] = mapper; n8.entrarJuego(mapper);
+  n8.fpga[141] = b8; n8.fpga[131] = mapper & 0xFF; n8.entrarJuego(mapper, b8 >> 4);
   n8.cpu.irqLine = 0; n8.cpu.reset();
   return mapper;
 }

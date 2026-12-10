@@ -49,8 +49,11 @@ npm run empaquetar     # crea dist/EmuDrive N8-win32-x64
 ## Qué emula
 
 - CPU 6502, PPU y sonido de la consola; modos NES, Famicom (con el sonido de expansión y el micrófono) y Dendy.
-- El cartucho tal como lo usa el OpenFirmware: BIOS, SD, la carga de los RBF y **196 mappers**, cada uno con la
-  lógica de su RBF. Se comprobaron contra el Verilog del OpenFirmware simulado (488 secuencias, todas iguales).
+- El cartucho tal como lo usa el OpenFirmware (hasta la **1.2.0**): BIOS, SD, la carga de los RBF y **199 mappers**,
+  cada uno con la lógica de su RBF, incluidos los NES 2.0 por encima de 255 (268, 286 y 319) y el submapper de los que
+  lo usan (VRC2/VRC4, 78, 185 y el MC-ACC del MMC3). Se comprobaron contra el Verilog del OpenFirmware 1.2.0 simulado
+  (551 secuencias, todas iguales).
+- Los registros de la FPGA del menú de la 1.2.0: la fila elegida en rojo y la línea de información del juego.
 - Sonido de VRC6, VRC7 (FM), Namco 163, Sunsoft 5B, MMC5 y FDS; EEPROM de Bandai; Famicom Disk System.
 - El reproductor NSF del OpenFirmware (107.RBF), con los niveles de canal iguales al Verilog muestra a muestra.
 
@@ -128,8 +131,9 @@ in [LEEME.txt](LEEME.txt) (Spanish). From source: `npm install`, `npm start`, `n
 
 EmuDrive is an **emulator**, not a circuit simulation. On the public blargg test ROMs that can be checked
 automatically it passes 39 of 51: all CPU instruction and APU tests; the misses are 1-few-cycle CPU/PPU timing
-(interrupts, vblank, MMC3 scanline timing), which only matters for edge-case raster effects. Mappers were checked
-against the OpenFirmware Verilog. Against a real NTSC console with the Chinese N8 (measured with a cycle-timing
+(interrupts, vblank, MMC3 scanline timing), which only matters for edge-case raster effects. Its 199 mappers
+(OpenFirmware 1.2.0, NES 2.0 mappers 268, 286 and 319 and submappers included) were checked against the OpenFirmware
+Verilog. Against a real NTSC console with the Chinese N8 (measured with a cycle-timing
 diagnostic OS.BIN), 26 of 30 timing measurements match exactly and the other 4 are within 1-2 cycles. **Always do the
 final test on the console.**
 

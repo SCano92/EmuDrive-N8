@@ -1,12 +1,12 @@
 // La secuencia de estimulo.txt (carpeta de trabajo) en el mapper de EmuDrive: escribe "P ..." con los bancos en unidades
-// de 1 KiB, igual que tb.v con el Verilog. Uso: node js_mapper.js <mapper> <cfg>
+// de 1 KiB, igual que tb.v con el Verilog. Uso: node js_mapper.js <mapper> <cfg> [submapper]
 const fs = require('fs'), path = require('path');
 const SRC = path.join(__dirname, '..', 'src');
 const { MAPPERS } = require(path.join(SRC, 'mappers')); require(path.join(SRC, 'n8'));
-const id = +process.argv[2], cfg = +process.argv[3], chrRam = !!(cfg & 0x80);
+const id = +process.argv[2], cfg = +process.argv[3], sub = +(process.argv[4] || 0), chrRam = !!(cfg & 0x80);
 const prg = new Uint8Array(0x80000), chr = new Uint8Array(0x80000);
 const c = { prg, chr, wram: new Uint8Array(0x20000), ciram: new Uint8Array(0x1000), prgSize: 0x80000, chrSize: chrRam ? 0x8000 : 0x80000,
-  chrRam, cfg: cfg & 0x7F, irq: () => {}, cycles: (() => { let k = 0; return () => (k += 4); })(), ppuTime: () => 0,
+  chrRam, cfg: cfg & 0x7F, sub, irq: () => {}, cycles: (() => { let k = 0; return () => (k += 4); })(), ppuTime: () => 0,
   ppu: { ctrl: 0, rendering: () => false, line: 0 } };
 const m = MAPPERS[id](c);
 const out = [];

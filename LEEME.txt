@@ -1,4 +1,4 @@
-EmuDrive N8 1.13.2
+EmuDrive N8 1.14.0
 ==================
 
 Emulador del cartucho EverDrive N8 (clon) para Windows. Arranca con TU BIOS, lee la imagen (.img) de tu microSD
@@ -88,10 +88,31 @@ Mapper real (Consola -> Mapper real, Ctrl+Mayus+V)
 --------------------------------------------------
 En lugar de los mappers de EmuDrive, el Verilog del OpenFirmware pasado por Verilator a WebAssembly, pin a pin y
 con el reloj de la FPGA: para probar un cambio del Verilog sin Quartus ni microSD y ver en que ciclo sube la IRQ
-(Guardar el registro de IRQ, en CSV). El zip trae ya los modelos de los 196 mappers (en la carpeta modelos,
-junto a EmuDrive N8.exe, hechos con el OpenFirmware f3e93d4). Con otra carpeta (Elegir la carpeta de modelos)
+(Guardar el registro de IRQ, en CSV). El zip trae ya los modelos de los 199 mappers (en la carpeta modelos,
+junto a EmuDrive N8.exe, hechos con el OpenFirmware 1.2.0). Con otra carpeta (Elegir la carpeta de modelos)
 solo se usan los mappers que tengan modelo y los demas van en modo rapido. Va mucho mas lento (de ~9 a ~24 fps) y el sonido se corta. No lee
 los .RBF: simula el Verilog de un commit. Los modelos se crean con real/construir.py (ver real/LEEME.md en GitHub).
+
+Novedades de la 1.14 (los cambios del OpenFirmware 1.2.0)
+---------------------------------------------------------
+  - NES 2.0: mappers de 12 bits y submapper. El OS 1.2.0 los manda en el registro 141 de la FPGA y EmuDrive los
+    recoge al lanzar el juego (antes el 319 se lanzaba como si fuera el 63).
+  - Mappers nuevos, como en el 104.RBF de la 1.2.0: 268 (Coolboy/MINDKIDS, MMC3 con registros exteriores y 256 KB de
+    CHR-RAM; PRG-RAM segun el submapper), 286 (multicart Waixing BS-5) y 319 (multicart HP-898F). 199 mappers.
+  - Submapper en los que ya estaban: VRC2/VRC4 (21, 23, 25) con las lineas del chip exacto, 185 con los diodos de
+    los submapper 4-7, 78 (Holy Diver con el submapper 3, Cosmo Carrier con el 1) y el MC-ACC del mapper 4
+    (submapper 3: IRQ una de cada 8 bajadas de A12). Con submapper 0 o iNES 1.0 todo sigue como antes.
+  - Mapper 78: al encender, el espejado sale del registro a 0 (como el Verilog), sin esperar a la primera escritura.
+  - Menu de la 1.2.0: la fila elegida en rojo (registro 142) y la linea de informacion del juego en su color
+    (registro 143), que la FPGA pinta cambiando el banco de la fuente. Sin esto el menu de la 1.2.0 salia sin la
+    fila roja.
+  - Lo demas de la 1.2.0 (trucos Game Genie, fuente de 224 caracteres, arriba/abajo cambian de pagina, OS.BIN de
+    48 KB con overlays) es del OS y funciona solo. Probado con la BIOS de un N8 chino y el OS 1.2.0 compilado.
+  - Comprobado contra el Verilog de la 1.2.0 (verificar/): 551 secuencias iguales, con los submapper.
+  - Mapper real: el registro 141 tambien se manda al modelo, y el zip trae los modelos de los 199 mappers hechos
+    con el Verilog de la 1.2.0 (los 268, 286 y 319 incluidos).
+  - Los trucos Game Genie que desactivas se recuerdan al cerrar EmuDrive (archivo trucos-gg.bin en la carpeta de
+    datos), como en el cartucho, que los guarda en la memoria con pila.
 
 Novedades de la 1.13.2
 ----------------------
@@ -136,11 +157,11 @@ Novedades de la 1.10 (los cambios del OpenFirmware 1.1.1)
     $4800/$6800, la proteccion de $5000-$5FFF y el contador de lineas solo mientras la PPU dibuja.
   En la consola hacen falta los RBF de la 1.1.1 (102 y 105). Comprobado contra el Verilog (verificar/).
 
-Mappers de esta version (196)
+Mappers de esta version (199)
 -----------------------------
-0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13, 15, 16, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32, 33, 34, 35, 36, 37, 38, 40, 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 56, 57, 58, 59, 60, 61, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 82, 83, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99, 101, 103, 105, 106, 107, 108, 111, 112, 113, 114, 115, 116, 117, 118, 119, 121, 132, 133, 134, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 164, 165, 168, 171, 172, 173, 175, 176, 177, 178, 180, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 219, 220, 221, 222, 227, 228, 229, 231, 232, 234, 238, 240, 241, 242, 243, 244, 245, 246, 248, 249, 250, 252, 253, 254.
-Todos siguen la logica de los RBF del OpenFirmware 1.1.0: se comprobaron contra su Verilog (simulado con Icarus)
-escritura a escritura (488 secuencias, todas iguales). El sonido FM del VRC7 y el del FDS dan las mismas muestras
+0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13, 15, 16, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32, 33, 34, 35, 36, 37, 38, 40, 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 56, 57, 58, 59, 60, 61, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 82, 83, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99, 101, 103, 105, 106, 107, 108, 111, 112, 113, 114, 115, 116, 117, 118, 119, 121, 132, 133, 134, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 164, 165, 168, 171, 172, 173, 175, 176, 177, 178, 180, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 219, 220, 221, 222, 227, 228, 229, 231, 232, 234, 238, 240, 241, 242, 243, 244, 245, 246, 248, 249, 250, 252, 253, 254, 268, 286, 319.
+Todos siguen la logica de los RBF del OpenFirmware 1.2.0: se comprobaron contra su Verilog (simulado con Icarus)
+escritura a escritura (551 secuencias, con los submapper, todas iguales). El sonido FM del VRC7 y el del FDS dan las mismas muestras
 que su Verilog, una a una.
 Fase 2: Konami VRC1/VRC2/VRC3/VRC4, Irem G-101 y H3001, Jaleco SS88006, Taito TC0190/TC0690/X1-005/X1-017,
 Sunsoft 1-4, Namco 108/175/340, Tengen RAMBO-1, Bandai FCG/LZ93D50 con EEPROM (se guarda como partida),

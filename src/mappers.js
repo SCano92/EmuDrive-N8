@@ -161,7 +161,7 @@ class MMC3 extends Mapper {
       case 0xA000: if (!this.four) this.mirror((v & 1) ? 'h' : 'v'); break;
       case 0xA001: if (this.protA001 !== false) { this.wramOn = !!(v & 0x80); this.wramWr = !(v & 0x40); } break;
       case 0xC000: this.latch = v; break;
-      case 0xC001: this.cnt = 0; this.reload = true; break;
+      case 0xC001: this.cnt = 0; this.reload = true; this.acCnt = 0; break;
       case 0xE000: this.en = false; this.setIrq(false); break;
       case 0xE001: this.en = true; break;
     }
@@ -176,6 +176,12 @@ class MMC3 extends Mapper {
   }
   a12(a) {
     const hi = (a & 0x1000) !== 0, now = this.c.ppuTime();
+    if (this.mcacc) {
+      // MC-ACC (mapper 4, submapper 3; OpenFirmware 1.2.0): una de cada 8 bajadas de A12, la primera tras $C001
+      if (hi) this.a12v = 1;
+      else if (this.a12v) { this.a12v = 0; if (!this.acCnt) this.clock(); this.acCnt = (this.acCnt + 1) & 7; }
+      return;
+    }
     if (hi) {
       if (!this.a12v && now - this.lowSince >= 9) this.clock();
       this.a12v = 1;
@@ -454,9 +460,13 @@ class CPROM extends Mapper {
 }
 // ------------------------------------------------------------------------------------------- 185 CNROM con protección
 // Los juegos escriben un valor «bueno» para ver la CHR; con otro, las lecturas dan basura (lo comprueban al empezar).
+// Submapper NES 2.0 4-7 (OpenFirmware 1.2.0): la CHR se ve solo si D1-D0 = submapper - 4; con 0, la regla de NESdev.
 class CNROM185 extends NROM {
-  constructor(c) { super(c); this.chrOn = true; }
-  writeReg(a, v) { this.chrOn = (v & 0x0F) !== 0 && v !== 0x13; }
+  constructor(c) { super(c); this.chrOn = true; this.sub = c.sub || 0; }
+  writeReg(a, v) {
+    const s = this.sub;
+    this.chrOn = s === 0 ? (v & 0x0F) !== 0 && v !== 0x13 : (s >> 2) === 1 && (v & 3) === (s & 3);
+  }
   chrRead(a) { return this.chrOn ? super.chrRead(a) : 0xFF; }
 }
 // ------------------------------------------------------------------------------------------- 105 NES-EVENT
@@ -671,7 +681,7 @@ const DUTY5 = [[0,1,0,0,0,0,0,0],[0,1,1,0,0,0,0,0],[0,1,1,1,1,0,0,0],[1,0,0,1,1,
 function mmc3PrgRamApagada(m) { m.wramOn = false; m.protA001 = true; return m; }
 
 const MAPPERS = {
-  0: c => new NROM(c), 1: c => new MMC1(c), 2: c => new UxROM(c), 3: c => new CNROM(c), 4: c => mmc3PrgRamApagada(new MMC3(c)),
+  0: c => new NROM(c), 1: c => new MMC1(c), 2: c => new UxROM(c), 3: c => new CNROM(c), 4: c => { const m = mmc3PrgRamApagada(new MMC3(c)); m.mcacc = c.sub === 3; m.acCnt = 0; return m; },
   7: c => new AxROM(c), 9: c => new MMC2(c, false), 10: c => new MMC2(c, true), 11: c => new ColorDreams(c),
   19: c => new N163(c), 24: c => new VRC6(c, false), 26: c => new VRC6(c, true), 31: c => new M31(c),
   34: c => new M34(c), 66: c => new GxROM(c), 69: c => new FME7(c), 71: c => new Camerica(c),

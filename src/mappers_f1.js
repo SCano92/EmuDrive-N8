@@ -281,7 +281,7 @@ function PERM(m, v) {
 // =========================================================================================== placas de un registro
 // PRG de 16 KiB en $8000 (último en $C000) y CHR de 8 KiB, con mirroring opcional
 class Simple extends Gen {
-  constructor(c, id) { super(c, id); this.p = 0; this.k = 0; this.m = id === 152 ? 2 : -1; this.f7 = 0; this.f6 = 0; this.pset = false; this.mctl = false; this.upd(); }
+  constructor(c, id) { super(c, id); this.p = 0; this.k = 0; this.m = id === 152 ? 2 : id === 78 ? this.m78(0) : -1; this.f7 = 0; this.f6 = 0; this.pset = false; this.mctl = false; this.upd(); }
   upd() {
     const id = this.id;
     switch (id) {
@@ -296,6 +296,8 @@ class Simple extends Gen {
     }
     if (this.m >= 0) { if (this.id === 78) this.mirror(MIR[this.m]); else this.setMir(this.m); }
   }
+  // 78: Holy Diver (D3: 1 vertical, 0 horizontal) o Cosmo Carrier (D3: pantalla única); el registro empieza en 0
+  m78(v) { return (this.c.sub ? this.c.sub === 3 : (this.c.cfg & 8)) ? ((v & 8) ? 0 : 1) : (2 | ((v >> 3) & 1)); }
   write(a, v) {
     const id = this.id, r8 = a >= 0x8000, w6 = a >= 0x6000 && a < 0x8000, ca = a & 0x7FFF;
     const lo41 = a >= 0x4000 && a < 0x6000 && (a & 0x100);      // $4100 (A & $E100)
@@ -310,7 +312,8 @@ class Simple extends Gen {
         } else if (w6) this.wram[a & 0x1FFF] = v;
         break;
       case 78:
-        if (r8) { this.p = v & 7; this.k = v >> 4; this.m = (this.c.cfg & 8) ? ((v & 8) ? 0 : 1) : (2 | ((v >> 3) & 1)); }
+        // placa: submapper NES 2.0 3 = Holy Diver, otro != 0 = Cosmo Carrier; 0 = el bit de 4 pantallas (OpenFirmware 1.2.0)
+        if (r8) { this.p = v & 7; this.k = v >> 4; this.m = this.m78(v); }
         else if (w6) this.wram[a & 0x1FFF] = v;
         break;
       case 140: if (w6) { this.p = (v >> 4) & 3; this.k = v & 15; } break;
