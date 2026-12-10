@@ -182,6 +182,9 @@ registros de canales en $5800-$5802 y (1.8) el nivel 0-3 de cada canal en $5810-
 los 5 de la consola (el cartucho ve pasar las escrituras a $4000-$4017 y lleva envolventes, contadores de longitud,
 el contador lineal del triangulo y los bytes que le quedan al DMC) y los de los chips. Igual que hdl/rtl/mapper_nsf.v
 y hdl/rtl/nsf_niveles.v (comprobado muestra a muestra contra la simulacion del Verilog).
+NSF del FDS (109.RBF del OpenFirmware): el mismo reproductor con el sonido del FDS en lugar de los otros chips, RAM en
+$6000-$DFFF y bancos tambien en $5FF6/$5FF7. EmuDrive lo reconoce porque el OS deja la cabecera del NSF en 0x7FE80 y,
+en 0x7FF00, el FDS entre los chips que suenan. Nivel del canal en $583E.
 Mapper 16 con cabecera antigua: los juegos de la 24C01 (en realidad mapper 159, p. ej. Dragon Ball Z: Kyoushuu! Saiya
 Jin, SD Gundam Gaiden) se reconocen solos y arrancan. Para que el OS guarde su partida, la cabecera tiene que decir 159.
 

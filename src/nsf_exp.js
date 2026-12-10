@@ -2,11 +2,16 @@
 // NSF, como hdl/rtl/mapper_nsf.v. El OS pasa los chips en el reg 134: bit 2 VRC6, 4 MMC5, 5 N163, 6 5B.
 // Para el reproductor: 1 KiB de RAM en $5400-$57FF (PRG-RAM 0x2400) y, en $5800-$5802, los canales de los chips que
 // suenan (copias de los registros, la misma lógica que el Verilog).
+// 109.RBF (OpenFirmware, NSF con el chip del FDS): el mismo reproductor con el FDS (fds_snd.js) en lugar de los otros
+// chips, RAM en $6000-$DFFF (la SRAM PRG) y bancos también en $5FF6/$5FF7. EmuDrive no sabe qué RBF cargó el OS: lo
+// reconoce porque el OS deja la cabecera del NSF en 0x7FE80 y, en 0x7FF00, los chips que suenan con el FDS.
 // Cada chip es una instancia de su mapper de EmuDrive que solo recibe las escrituras de sus registros de sonido.
 // GPL-3.0-or-later.
 'use strict';
 const { MAPPERS, Mapper } = require('./mappers');
 const { NsfNiveles, nivel } = require('./nsf_niveles');
+const { FDSSnd } = require('./fds_snd');
+const U_FDS = 0.0056 / 8 / 339 * 16 * 43;        // como el 254 (mappers_f3.js): ganancia base del FDS
 
 class NSFX extends Mapper {
   constructor(c) {
@@ -17,7 +22,12 @@ class NSFX extends Mapper {
     this.niv = new NsfNiveles(); this.pend = null; this.nv = new Uint8Array(8);
     this.v6 = null; this.a = { v6v: [0, 0], v6r: 0, v6e: 0, v6h: 0, sel: 0, mix: 0x3F, b5v: [0, 0, 0], m5c: [0, 0], m5en: 0, pcm: 0, nch: 0, nvol: 0 };
     const cfg = c.cfg;
-    this.eV6 = !!(cfg & 4); this.eM5 = !!(cfg & 0x10); this.eN = !!(cfg & 0x20); this.e5B = !!(cfg & 0x40);
+    const P = c.prg, h = 0x7FE80;
+    this.eF = c.prgSize >= 0x80000 && P[h] === 0x4E && P[h + 1] === 0x45 && P[h + 2] === 0x53 && P[h + 3] === 0x4D &&
+      P[h + 4] === 0x1A && !!(P[0x7FF00] & 4);
+    this.eV6 = !this.eF && !!(cfg & 4); this.eM5 = !this.eF && !!(cfg & 0x10); this.eN = !this.eF && !!(cfg & 0x20);
+    this.e5B = !this.eF && !!(cfg & 0x40);
+    this.o67 = [0, 0]; this.fds = this.eF ? new FDSSnd() : null;
     const sub = id => MAPPERS[id]({ prg: new Uint8Array(0x8000), chr: new Uint8Array(0x2000), wram: new Uint8Array(0x20000),
       ciram: new Uint8Array(0x1000), prgSize: 0x8000, chrSize: 0x2000, chrRam: true, cfg: 0, irq: () => {},
       cycles: c.cycles, ppuTime: c.ppuTime, ppu: c.ppu });
@@ -29,6 +39,7 @@ class NSFX extends Mapper {
   }
   read(a) {
     if (a >= 0x8000) return this.prg[this.o4[(a >> 12) & 7] | (a & 0xFFF)];
+    if (this.eF && a >= 0x6000) return this.prg[this.o67[(a >> 12) & 1] | (a & 0xFFF)];
     if (a >= 0x6000) return this.wram[a & 0x1FFF];
     if (a >= 0x5400 && a < 0x5800) return this.wram[0x2400 | (a & 0x3FF)];
     if (a >= 0x5800 && a < 0x5804) return this.act(a & 3);
@@ -40,11 +51,16 @@ class NSFX extends Mapper {
       if (a === 0x5010 || a === 0x5015) return this.m5.read(a);
     }
     if (this.eN && a >= 0x4800 && a < 0x5000) return this.n1.read(a);
-    return a >> 8;
+    return a >> 8;                    // (FDS: sus lecturas de $40xx no llegan a la CPU en el N8 de NES)
   }
   // escrituras en el sonido de la consola ($4000-$401F): el cartucho las ve pasar (n8.js)
   espiaApu(a, v) { this.pend = [a, v]; }
   write(a, v) {
+    if (this.eF) {
+      if (a >= 0x6000 && a < 0xE000) { this.prg[a < 0x8000 ? this.o67[(a >> 12) & 1] | (a & 0xFFF) : this.o4[(a >> 12) & 7] | (a & 0xFFF)] = v; return; }
+      if (a === 0x5FF6 || a === 0x5FF7) { this.o67[a & 1] = (v % this.n4) << 12; return; }
+      if (a >= 0x4040 && a < 0x4100) { this.fds.escribir(a, v); return; }
+    }
     this.sombra(a, v);
     if (this.eM5 && a >= 0x5000 && a <= 0x5015) this.pend = [a, v];
     if (a >= 0x8000) {
@@ -115,10 +131,11 @@ class NSFX extends Mapper {
       case 0x26: return b5(0); case 0x27: return b5(1); case 0x28: return b5(2);
     }
     if (k >= 0x30 && k <= 0x37) { const c = k & 7; return (this.eN && c >= 7 - A.nch) ? nivel(this.nv[c]) : 0; }
+    if (k === 0x3E && this.eF) { const g = this.fds.onda_parada ? 0 : this.fds.v_gan; return nivel(g > 30 ? 15 : g >> 1); }
     return 0;
   }
   cpuClock() {
-    if (this.pend) { this.niv.ciclo(this.pend[0], this.pend[1], this.eM5); this.pend = null; } else this.niv.ciclo(-1, 0, this.eM5); for (const s of this.chips) if (s.needsClock) s.cpuClock(); }
-  audio() { let s = 0; for (const k of this.chips) s += k.audio(); return s; }
+    if (this.pend) { this.niv.ciclo(this.pend[0], this.pend[1], this.eM5); this.pend = null; } else this.niv.ciclo(-1, 0, this.eM5); for (const s of this.chips) if (s.needsClock) s.cpuClock(); if (this.fds) this.fds.reloj(); }
+  audio() { let s = 0; for (const k of this.chips) s += k.audio(); if (this.fds) s += this.fds.out * U_FDS; return s; }
 }
 module.exports = { NSFX };
