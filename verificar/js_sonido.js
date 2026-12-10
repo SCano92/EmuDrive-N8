@@ -1,5 +1,5 @@
-// Los chips de sonido de EmuDrive con los mismos estímulos que tb_fm.v, tb_fds.v y tb_nsf.v.
-// Uso: node js_sonido.js fm|fds|nsf <estímulo>
+// Los chips de sonido de EmuDrive con los mismos estímulos que tb_fm.v, tb_fds.v, tb_nsf.v y tb_nsf7.v.
+// Uso: node js_sonido.js fm|fds|nsf|nsf7 <estímulo>
 const fs = require('fs'), path = require('path');
 const SRC = path.join(__dirname, '..', 'src');
 const [, , que, archivo] = process.argv;
@@ -32,6 +32,21 @@ if (que === 'fm') {
       for (let k = 0; k < 64; k++) if ((k >= 16 && k <= 20) || (k >= 32 && k <= 40) || (k >= 48 && k <= 55)) q.push(m.read(0x5800 + k));
       out.push('R ' + q.join(' '));
     }
+  }
+} else if (que === 'nsf7') {
+  // el 108.RBF: la cabecera NESM en 0x7FE80 y $02 (el VRC7) en 0x7FF00, como los deja el OS
+  const { NSFX } = require(path.join(SRC, 'nsf_exp')); require(path.join(SRC, 'n8'));
+  const prg = new Uint8Array(0x80000); prg.set([0x4E, 0x45, 0x53, 0x4D, 0x1A], 0x7FE80); prg[0x7FF00] = 0x02;
+  const c = { prg, chr: new Uint8Array(0x2000), wram: new Uint8Array(0x20000), ciram: new Uint8Array(0x1000),
+    prgSize: 0x80000, chrSize: 0x2000, chrRam: true, cfg: 0x80, irq: () => {}, cycles: () => 0, ppuTime: () => 0, ppu: {} };
+  const m = new NSFX(c);
+  if (!m.e7) throw new Error('no reconoce el 108.RBF');
+  let ultimo = 512;
+  const muestra = () => { let l = 512 + (m.v7.fm.sample >> 4); l = l < 0 ? 0 : l > 1023 ? 1023 : l; if (l !== ultimo) { ultimo = l; out.push('S ' + l); } };
+  for (const t of lineas) {
+    if (t[0] === 'W') { m.write(parseInt(t[1], 16), parseInt(t[2], 16)); m.cpuClock(); muestra(); }
+    else if (t[0] === 'I') for (let k = 0; k < +t[1]; k++) { m.cpuClock(); muestra(); }
+    else if (t[0] === 'R') { const q = []; for (let k = 0; k < 6; k++) q.push(m.read(0x5838 + k)); q.push(m.read(0x5803)); out.push('R ' + q.join(' ')); }
   }
 }
 console.log(out.join('\n'));

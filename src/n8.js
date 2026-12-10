@@ -28,7 +28,7 @@ for (const k in F3) if (!MAPPERS[k]) { MAPPERS[k] = F3[k]; NOMBRES[k] = N3[k]; }
 if (!MAPPERS[220]) { const { MMC3 } = require('./mappers'); MAPPERS[220] = c => new MMC3(c); NOMBRES[220] = N3[220]; }
 const { F4, N4 } = require('./mappers_f4');          // NES 2.0 por encima de 255 (OpenFirmware 1.2.0)
 for (const k in F4) { MAPPERS[k] = F4[k]; NOMBRES[k] = N4[k]; }
-// 31: el reproductor NSF del 107.RBF (nsf4): bancos, chips de sonido (reg 134, bits 2, 4, 5, 6), RAM en $5400
+// 31: el reproductor NSF del 107.RBF (nsf4) o del 108.RBF (con el VRC7): bancos, chips de sonido (reg 134, bits 2, 4, 5, 6), RAM en $5400
 { const { NSFX } = require('./nsf_exp'); MAPPERS[31] = c => new NSFX(c); NOMBRES[31] = 'NSF (31)'; }
 
 // ---------------------------------------------------------------- SD en modo SPI (SDHC)
@@ -501,7 +501,9 @@ class N8 {
     const f = MAPPERS[m];
     this.mapperNum = m; this.subNum = sub;
     if (this.realOn && this.modelos) {
-      const mod = this.modelos.buscar(m);
+      // el reproductor NSF del 108.RBF (con el VRC7): su modelo es el del RBF entero (nsf_exp.js: NSFX.es108)
+      const nsf108 = m === 31 && require('./nsf_exp').NSFX.es108(this.prgrom);
+      const mod = this.modelos.buscar(m, nsf108);
       if (mod) {
         try {
           const regs = [[132, this.fpga[132]], [133, this.fpga[133]], [134, this.fpga[134]], [136, this.fpga[136]],
@@ -512,7 +514,7 @@ class N8 {
           this.evento('juego', { mapper: m, nombre: NOMBRES[m] || `Mapper ${m}`, real: mod });
           return;
         } catch (e) { this.real = null; this.evento('real_error', { mapper: m, error: e.message }); }
-      } else this.evento('real_sin_modelo', m);
+      } else this.evento('real_sin_modelo', nsf108 ? '31 (NSF con VRC7: RBF 108)' : m);
     }
     if (!f) { this.sinMapper = m; this.evento('sin_mapper', m); this.mapper = new (require('./mappers').Mapper)(this.ctx(prgSize, chrSize, chrRam)); this.on = false; return; }
     this.mapper = f(this.ctx(prgSize, chrSize, chrRam));

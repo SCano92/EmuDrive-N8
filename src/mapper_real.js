@@ -56,16 +56,19 @@ class Modelos {
     x.mod = mod;
     return mod;
   }
-  // el modelo para un mapper: primero el de ese mapper solo (el más reciente), si no un RBF entero que lo lleve
-  buscar(m) {
+  // el modelo para un mapper: primero el de ese mapper solo (el más reciente), si no un RBF entero que lo lleve.
+  // nsf108: el reproductor NSF del 108.RBF (con el VRC7), que solo sale de su RBF entero (--rbf 108); el 108 no sirve
+  // para el resto del mapper 31.
+  buscar(m, nsf108 = false) {
     const fecha = x => x.info.fecha || '';
+    if (nsf108) return this.lista.filter(x => x.info.tipo === 'rbf' && x.info.rbf === 108).sort((a, b) => fecha(b).localeCompare(fecha(a)))[0] || null;
     const solo = this.lista.filter(x => x.info.tipo === 'mapper' && x.info.mapper === m).sort((a, b) => fecha(b).localeCompare(fecha(a)));
     if (solo.length) return solo[0];
-    const rbf = this.lista.filter(x => x.info.tipo === 'rbf' && (x.info.mappers || []).includes(m)).sort((a, b) => fecha(b).localeCompare(fecha(a)));
+    const rbf = this.lista.filter(x => x.info.tipo === 'rbf' && x.info.rbf !== 108 && (x.info.mappers || []).includes(m)).sort((a, b) => fecha(b).localeCompare(fecha(a)));
     return rbf[0] || null;
   }
   resumen() {
-    return this.lista.map(x => x.info.tipo === 'rbf' ? `RBF ${x.info.rbf}` : `mapper ${x.info.mapper}`).join(', ');
+    return this.lista.map(x => x.info.tipo === 'rbf' ? `RBF ${x.info.rbf}${x.info.rbf === 108 ? ' (NSF con VRC7)' : ''}` : `mapper ${x.info.mapper}`).join(', ');
   }
 }
 
