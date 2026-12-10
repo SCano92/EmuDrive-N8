@@ -51,9 +51,16 @@ class A12 {
 }
 
 // =========================================================================================== 21 22 23 25 27 183 252 (VRC2/VRC4)
+// Submapper NES 2.0 (OpenFirmware 1.2.0, mapper_vrc24.v): 21: 1 VRC4a, 2 VRC4c; 23: 1 VRC4f, 2 VRC4e, 3 VRC2b; 25: 1 VRC4b,
+// 2 VRC4d, 3 VRC2c. Con 0 se mezclan las dos conexiones posibles (OR); con otro, solo la del chip.
 class VRC24 extends Base {
   constructor(c, id) {
-    super(c, id); this.needsClock = id !== 22;
+    super(c, id);
+    const sub = (id === 21 || id === 23 || id === 25) ? (c.sub || 0) : 0;
+    this.sub = sub;
+    this.vrc2x = sub === 3 && (id === 23 || id === 25);       // VRC2b / VRC2c: sin IRQ ni modo de PRG, mirroring de 1 bit
+    this.hasMode = id === 27 || (!this.vrc2x && (sub === 0 ? (id === 21 || id === 25) : (id === 21 || id === 23 || id === 25)));
+    this.needsClock = id !== 22 && !this.vrc2x;
     this.p0 = 0; this.p1 = 0; this.p6 = 0; this.pm = 0; this.mir = this.hv; this.lo = new Uint8Array(8); this.hi = new Uint8Array(8);
     this.irq = new VrcIrq(this);
     if (id === 252) this.cr = new Uint8Array(0x800);
@@ -61,11 +68,11 @@ class VRC24 extends Base {
     this.upd();
   }
   a01(a) {
-    const id = this.id, b = n => (a >> n) & 1;
+    const id = this.id, b = n => (a >> n) & 1, s = this.sub, x = (p, q) => s === 0 ? b(p) | b(q) : s === 2 ? b(q) : b(p);
     switch (id) {
-      case 21: return [b(1) | b(6), b(2) | b(7)];
-      case 23: return [b(0) | b(2), b(1) | b(3)];
-      case 25: return [b(1) | b(3), b(0) | b(2)];
+      case 21: return [x(1, 6), x(2, 7)];
+      case 23: return [x(0, 2), x(1, 3)];
+      case 25: return [x(1, 3), x(0, 2)];
       case 27: return [b(0), b(1)];
       case 183: case 252: return [b(2), b(3)];
       default: return [b(1), b(0)];
@@ -74,12 +81,12 @@ class VRC24 extends Base {
   write(a, v) {
     if (this.id === 183 && a >= 0x6000 && a < 0x8000) { this.p6 = a & 15; return; }
     if (a < 0x8000) { super.write(a, v); return; }
-    const [a0, a1] = this.a01(a), page = (a >> 12) & 7, hasMode = this.id === 21 || this.id === 25 || this.id === 27;
+    const [a0, a1] = this.a01(a), page = (a >> 12) & 7, hasMode = this.hasMode;
     switch (page) {
       case 0: this.p0 = v & 0x1F; break;
-      case 1: if (!a1 || !hasMode) this.mir = this.id === 22 ? v & 1 : v & 3; else this.pm = (v >> 1) & 1; break;
+      case 1: if (!a1 || !hasMode) this.mir = (this.id === 22 || this.vrc2x) ? v & 1 : v & 3; else this.pm = (v >> 1) & 1; break;
       case 2: this.p1 = v & 0x1F; break;
-      case 7: if (this.id !== 22) { const r = (a1 << 1) | a0; if (r === 0) this.irq.latLo(v); else if (r === 1) this.irq.latHi(v); else if (r === 2) this.irq.ctrl(v); else this.irq.ackW(); } break;
+      case 7: if (this.id !== 22 && !this.vrc2x) { const r = (a1 << 1) | a0; if (r === 0) this.irq.latLo(v); else if (r === 1) this.irq.latHi(v); else if (r === 2) this.irq.ctrl(v); else this.irq.ackW(); } break;
       default: { const i = ((((page & 3) + 1) & 3) << 1) | a1; if (a0) this.hi[i] = v & 0x1F; else this.lo[i] = v & 15; }
     }
     this.upd();
@@ -89,7 +96,7 @@ class VRC24 extends Base {
     return super.read(a);
   }
   upd() {
-    const sw = (this.id === 21 || this.id === 25 || this.id === 27) && this.pm;
+    const sw = this.hasMode && this.pm;
     this.prg8(0, sw ? 0x3E : this.p0); this.prg8(1, this.p1); this.prg8(2, sw ? this.p0 : 0x3E); this.prg8(3, 0x3F);
     this.xr = this.xr || new Int32Array(8);
     for (let s = 0; s < 8; s++) { let b = (this.hi[s] << 4) | this.lo[s]; if (this.id === 22) b >>= 1; this.c1(s, b); this.xr[s] = this.cr && (b >> 1) === 3 ? b & 1 : -1; }

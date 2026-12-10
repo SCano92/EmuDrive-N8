@@ -28,17 +28,6 @@ jobs:
           ref: main
           path: of-main
 
-      # Mientras la pull request del reproductor NSF no esté fusionada, el 107.RBF solo está en el fork.
-      # Cuando se fusione (o si borras la rama), quita este paso y el de "Comparar con el fork".
-      - name: OpenFirmware (fork SCano92, rama reproductor-nfs)
-        id: fork
-        continue-on-error: true
-        uses: actions/checkout@v4
-        with:
-          repository: SCano92/OpenFirmware-EverDrive-N8-ChinaVersion
-          ref: reproductor-nfs
-          path: of-fork
-
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -50,12 +39,6 @@ jobs:
         run: |
           python3 verificar/comparar.py --of of-main --informe informe-1.md \
             --titulo "OpenFirmware de LuiskAycardi (main, $(git -C of-main rev-parse --short HEAD))" || echo 1 >> fallos
-
-      - name: Comparar con el fork
-        if: steps.fork.outcome == 'success'
-        run: |
-          python3 verificar/comparar.py --of of-fork --informe informe-2.md \
-            --titulo "Fork SCano92 (reproductor-nfs, $(git -C of-fork rev-parse --short HEAD))" || echo 1 >> fallos
 
       - name: Abrir, actualizar o cerrar el issue
         env:

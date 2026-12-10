@@ -7,6 +7,10 @@
 //   FPGA  modo OS: reg 128 ventana de la SRAM PRG en $4800, reg 129 banco de PRG-RAM en $6000, reg 130 CHR.
 //         Entre el pulso de nCONFIG y $4402 = 3 se está configurando: no contesta nada en $8000-$FFFF.
 //         reg 132/133/134 = PRG, CHR y byte 6 del juego; reg 131 <> $FF: modo juego con ese mapper.
+//         reg 141 (OpenFirmware 1.2.0) = bits 11-8 del mapper NES 2.0 (D3-D0) y submapper (D7-D4): quedan pendientes y
+//         los recoge el reg 131 (mapper de 12 bits = {141 D3-D0, 131}; modo OS solo con $FF y bits altos 0).
+//         reg 142/143 (1.2.0) = fila de tiles del fondo que la FPGA sirve desde la fuente roja (banco del reg 130) o
+//         desde la fuente en el color 3 (reg 130 + 1); D7 = 1 apagado, en el 142 D6 = también la fila siguiente.
 //   RESET de la consola: el RBF vuelve al modo OS (el OS guarda la partida y enseña el menú).
 'use strict';
 const { CPU } = require('./cpu');
@@ -22,6 +26,8 @@ if (!MAPPERS[155]) { MAPPERS[155] = MAPPERS[1]; NOMBRES[155] = N2[155]; }
 const { F3, N3 } = require('./mappers_f3');
 for (const k in F3) if (!MAPPERS[k]) { MAPPERS[k] = F3[k]; NOMBRES[k] = N3[k]; }
 if (!MAPPERS[220]) { const { MMC3 } = require('./mappers'); MAPPERS[220] = c => new MMC3(c); NOMBRES[220] = N3[220]; }
+const { F4, N4 } = require('./mappers_f4');          // NES 2.0 por encima de 255 (OpenFirmware 1.2.0)
+for (const k in F4) { MAPPERS[k] = F4[k]; NOMBRES[k] = N4[k]; }
 // 31: el reproductor NSF del 107.RBF (nsf4): bancos, chips de sonido (reg 134, bits 2, 4, 5, 6), RAM en $5400
 { const { NSFX } = require('./nsf_exp'); MAPPERS[31] = c => new NSFX(c); NOMBRES[31] = 'NSF (31)'; }
 
@@ -129,6 +135,7 @@ class N8 {
     this.disk = null; this.sd = new SD(null);
     this.cpld = new Uint8Array(256); this.sel = 0; this.m4402 = -1;
     this.fpga = new Uint8Array(256); this.configurando = false; this.cfgBytes = 0; this.ultimoSpi = 0xFF;
+    this.fpgaInicial();
     this.spiLibre = 0;          // ciclo en que el SPI queda libre ($4403 bit 0)
     this.mapper = null; this.mapperNum = 0xFF; this.sinMapper = null;
     this.pads = [0, 0]; this.padSr = [0, 0]; this.strobe = 0; this.mic = false;
@@ -180,7 +187,7 @@ class N8 {
   quitarReal() { if (this.real) { this.real.destruir(); this.real = null; } }
   encender() {
     this.quitarReal();
-    this.ram.fill(0); this.cpld.fill(0); this.fpga.fill(0); this.sel = 0; this.m4402 = -1; this.spiLibre = 0;
+    this.ram.fill(0); this.cpld.fill(0); this.fpgaInicial(); this.sel = 0; this.m4402 = -1; this.spiLibre = 0;
     this.cpld[10] = 1;          // la consola lo lee a 01 al arrancar el OS (la BIOS no lo toca)
     this.prgram.fill(0); this.ciram.fill(0);
     // EEPROM serie del Bandai (16/157/159): vive en la FPGA, sobrevive al RESET y se pierde al apagar
@@ -203,12 +210,15 @@ class N8 {
     }
     this.quitarReal();
     this.mapper = null; this.mapperNum = 0xFF; this.sinMapper = null; this.aplicarExp();
+    this.fpga[141] = 0; this.fpga[142] = this.fpga[143] = 0xFF;     // map_reset de n8_os_iface.v
     this.cpu.irqLine = 0;
     this.ppu.reset(); this.apu.reset();
     this.cpu.reset();
     this.evento('menu');
   }
   evento(t, d) { if (this.onEvento) this.onEvento(t, d); }
+  // registros de la FPGA recién configurada (n8_os_iface.v: las filas roja y de información, apagadas)
+  fpgaInicial() { this.fpga.fill(0); this.fpga[142] = this.fpga[143] = 0xFF; this.ntFila = 0; this.ntT = -1e9; }
 
   // ------------------------------------------------------------------ tiempo
   // Pone la PPU, la APU y los relojes del mapper al día hasta el ciclo `hasta` de la CPU.
@@ -255,6 +265,18 @@ class N8 {
   // ------------------------------------------------------------------ bus de la PPU
   chrRead(a) {
     if (this.mapper) return this.mapper.chrRead(a);
+    if (!(a & 0x1000)) {
+      // filas roja (reg 142) y de información (reg 143): la fila es la de la última lectura de nametable, si fue hace
+      // menos de 128 ciclos de la FPGA (2,56 us, unos 13 puntos de la PPU), como en n8_os_iface.v
+      const r = this.fpga[142], i = this.fpga[143];
+      if ((!(r & 0x80) || !(i & 0x80)) && this.dots - this.ntT <= 13) {
+        const f = this.ntFila;
+        if (!(r & 0x80) && (f === (r & 31) || ((r & 0x40) && f === ((r + 1) & 31))))
+          return this.chr[((this.fpga[130] & 0x7F) << 12) | (a & 0xFFF)];
+        if (!(i & 0x80) && f === (i & 31))
+          return this.chr[(((this.fpga[130] + 1) & 0x7F) << 12) | (a & 0xFFF)];
+      }
+    }
     return this.chr[this.chrDir(a)];
   }
   chrWrite(a, v) {
@@ -264,7 +286,11 @@ class N8 {
   chrDir(a) { let b = this.fpga[130] & 0x7F; if (!(a & 0x1000)) b = (b - 1) & 0x7F; return (b << 12) | (a & 0xFFF); }
   ntRead(a) { if (this.mapper) return this.mapper.ntRead(a); return this.ciram[a & 0x7FF]; }
   // búsquedas del fondo durante el dibujo (el MMC5 las distingue)
-  ntFetch(a) { if (this.mapper) return this.mapper.ntFetch ? this.mapper.ntFetch(a) : this.mapper.ntRead(a); return this.ciram[a & 0x7FF]; }
+  ntFetch(a) {
+    if (this.mapper) return this.mapper.ntFetch ? this.mapper.ntFetch(a) : this.mapper.ntRead(a);
+    if ((a & 0x3C0) !== 0x3C0) { this.ntFila = (a >> 5) & 31; this.ntT = this.dots; }   // fila de tiles (A9-A5)
+    return this.ciram[a & 0x7FF];
+  }
   atFetch(a) { if (this.mapper) return this.mapper.atFetch ? this.mapper.atFetch(a) : this.mapper.ntRead(a); return this.ciram[a & 0x7FF]; }
   chrReadSp(a) { if (this.mapper) return this.mapper.chrReadSp ? this.mapper.chrReadSp(a) : this.mapper.chrRead(a); return this.chr[this.chrDir(a)]; }
   scanline(l) { if (this.mapper && this.mapper.scanline) this.mapper.scanline(l, this.ppu.rendering()); }
@@ -433,29 +459,36 @@ class N8 {
         const ant = this.cpld[this.sel]; this.cpld[this.sel] = v;
         if (this.sel === 6 && ant === 0 && v === 1) { this.configurando = true; this.cfgBytes = 0; }
       } else {
+        if (this.sel === 131) {
+          // el 131 recoge los bits altos y el submapper pendientes del reg 141 (NES 2.0)
+          const hi = this.fpga[141] & 15, sub = this.fpga[141] >> 4;
+          this.fpga[131] = v;
+          if (v !== 0xFF || hi) this.entrarJuego((hi << 8) | v, sub);
+          return;
+        }
         this.fpga[this.sel] = v;
-        if (this.sel === 131 && v !== 0xFF) this.entrarJuego(v);
         if (this.sel === 137) { this.expVol = (v & 15) / 4; this.apu.expGain = this.expVol; }
       }
     } else if (p === 2) {
       if (this.configurando && this.m4402 === 5 && v === 3) {
-        this.configurando = false; this.fpga.fill(0); this.mapper = null; this.quitarReal();
+        this.configurando = false; this.fpgaInicial(); this.mapper = null; this.quitarReal();
       }
       this.m4402 = v;
     } else this.cfgBytes++;
   }
-  entrarJuego(m) {
+  // m: número de mapper de 12 bits; sub: submapper NES 2.0 (0 con iNES 1.0 o con un OS que no escribe el reg 141)
+  entrarJuego(m, sub = 0) {
     const prgSize = ((this.fpga[132] & 0x1F) + 1) * 0x4000;
     const chrRam = this.fpga[133] === 0xFF;
     const chrSize = chrRam ? 0x8000 : ((this.fpga[133] & 0x3F) + 1) * 0x2000;
     const f = MAPPERS[m];
-    this.mapperNum = m;
+    this.mapperNum = m; this.subNum = sub;
     if (this.realOn && this.modelos) {
       const mod = this.modelos.buscar(m);
       if (mod) {
         try {
           const regs = [[132, this.fpga[132]], [133, this.fpga[133]], [134, this.fpga[134]], [136, this.fpga[136]],
-            [137, this.fpga[137]], [131, m]];
+            [137, this.fpga[137]], [141, (sub << 4) | (m >> 8)], [131, m & 0xFF]];
           this.real = new MapperReal(mod, this, { mapper: m, regs }, REGIONES[this.region].cpu, this.realMhz);
           this.mapper = this.real; this.irqLog = this.real.irqLog;
           this.aplicarExp();
@@ -473,7 +506,7 @@ class N8 {
     const self = this;
     return {
       prg: this.prgrom, chr: this.chr, wram: this.prgram, ciram: this.ciram,
-      prgSize, chrSize, chrRam, cfg: this.fpga[134], eeprom: this.eeprom, modo: () => self.modo,
+      prgSize, chrSize, chrRam, cfg: this.fpga[134], sub: this.subNum || 0, eeprom: this.eeprom, modo: () => self.modo,
       irq: l => self.irqMapper(l), cycles: () => self.cpu.cycles, ppuTime: () => self.dots, ppu: this.ppu,
     };
   }
