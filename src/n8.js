@@ -124,6 +124,12 @@ const REGIONES = {
   dendy: { cpu: 1773448, fps: 50.0070 },
 };
 
+// N8GT del OS 1.2.0 (banco 8 de la PRG-RAM, $6210-$6274): los trucos Game Genie desactivados de los últimos 16 juegos.
+// En el cartucho los conserva la pila de la SRAM; EmuDrive los pasa de un encendido al siguiente y ui/app.js los guarda
+// en un archivo (el resto de la PRG-RAM se borra al encender, como hasta ahora).
+const GT_INI = 0x10210, GT_LEN = 0x65;
+const esGT = b => b && b.length >= GT_LEN && b[0] === 0x4E && b[1] === 0x38 && b[2] === 0x47 && b[3] === 0x54;   // "N8GT"
+
 class N8 {
   constructor() {
     this.ram = new Uint8Array(0x800);
@@ -187,9 +193,12 @@ class N8 {
   quitarReal() { if (this.real) { this.real.destruir(); this.real = null; } }
   encender() {
     this.quitarReal();
+    const gt = this.trucos();
+    if (esGT(gt)) this.trucosPila = gt;
     this.ram.fill(0); this.cpld.fill(0); this.fpgaInicial(); this.sel = 0; this.m4402 = -1; this.spiLibre = 0;
     this.cpld[10] = 1;          // la consola lo lee a 01 al arrancar el OS (la BIOS no lo toca)
     this.prgram.fill(0); this.ciram.fill(0);
+    if (esGT(this.trucosPila)) this.prgram.set(this.trucosPila.subarray(0, GT_LEN), GT_INI);
     // EEPROM serie del Bandai (16/157/159): vive en la FPGA, sobrevive al RESET y se pierde al apagar
     this.eeprom = { main: new Uint8Array(256), x: new Uint8Array(128) }; this.eepVivo = false;
     this.configurando = false; this.mapper = null; this.mapperNum = 0xFF; this.sinMapper = null;
@@ -201,6 +210,14 @@ class N8 {
     this.cpu.power();
   }
   apagar() { this.on = false; }
+  // los trucos desactivados (N8GT) tal como están ahora en la PRG-RAM; ponerTrucos los recupera de un archivo
+  trucos() { return this.prgram.slice(GT_INI, GT_INI + GT_LEN); }
+  ponerTrucos(b) {
+    if (!esGT(b)) return false;
+    this.trucosPila = Uint8Array.from(b.subarray(0, GT_LEN));
+    if (!esGT(this.trucos())) this.prgram.set(this.trucosPila, GT_INI);
+    return true;
+  }
   // RESET de la consola. Corto: el RBF vuelve al menú, salvo los multicartuchos que cambian de juego con cada RESET
   // (mapper 60). Largo (`largo` = true): siempre al menú, como mantener el botón en el OpenFirmware.
   reset(largo) {
@@ -512,4 +529,4 @@ class N8 {
   }
 }
 
-module.exports = { N8, SD, REGIONES };
+module.exports = { N8, SD, REGIONES, esGT };

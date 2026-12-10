@@ -3,7 +3,7 @@
 const { ipcRenderer, webUtils } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { N8 } = require('../src/n8');
+const { N8, esGT } = require('../src/n8');
 const { Disco } = require('../src/disco');
 const { DiscoCarpeta } = require('../src/carpeta');
 let revisando = false, sinRevisar = false;   // revisarTarjeta
@@ -40,6 +40,22 @@ function guardarAjustes() { localStorage.setItem('emudrive', JSON.stringify(A));
 
 // ------------------------------------------------------------------ máquina
 const n8 = new N8();
+
+// Trucos Game Genie desactivados (OpenFirmware 1.2.0): en el cartucho los guarda la pila de la SRAM; aquí, un archivo en
+// la carpeta de datos, para que se recuerden al cerrar EmuDrive. Se lee al abrir y se escribe cuando cambian.
+let rutaTrucos = '', trucosGuardados = null;
+ipcRenderer.invoke('datos').then(d => {
+  rutaTrucos = path.join(d, 'trucos-gg.bin');
+  try { const b = fs.readFileSync(rutaTrucos); if (n8.ponerTrucos(b)) trucosGuardados = Buffer.from(b); } catch (e) {}
+}).catch(() => {});
+function guardarTrucos() {
+  if (!rutaTrucos) return;
+  const b = Buffer.from(n8.trucos());
+  if (!esGT(b) || (trucosGuardados && b.equals(trucosGuardados))) return;
+  try { fs.mkdirSync(path.dirname(rutaTrucos), { recursive: true }); fs.writeFileSync(rutaTrucos, b); trucosGuardados = b; } catch (e) {}
+}
+setInterval(guardarTrucos, 3000);
+window.addEventListener('beforeunload', guardarTrucos);
 let disco = null, rutaImg = '', pausa = false, turbo = false, ocupado = false, pendiente = '', soloBios = false;
 let tablaColor = PAL.tabla(PAL.NES);
 n8.onEvento = (t, d) => {
