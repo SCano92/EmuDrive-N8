@@ -75,7 +75,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--of", required=True, help="carpeta del OpenFirmware (con hdl/rtl y tools/n8sim)")
     ap.add_argument("--mapper", type=int, action="append", default=[], help="número de mapper (se puede repetir)")
-    ap.add_argument("--rbf", type=int, action="append", default=[], help="número de RBF entero (100-106, 254)")
+    ap.add_argument("--rbf", type=int, action="append", default=[], help="número de RBF entero (100-109, 254; 107, 108 y 109: el reproductor NSF)")
     ap.add_argument("--salida", default=str(AQUI.parent / "modelos"))
     ap.add_argument("--verilator", default="verilator")
     ap.add_argument("--emcc", default="em++", help="compilador C++ de Emscripten (em++)")
@@ -147,7 +147,11 @@ def main():
                 top = rtl / "n8_top.v"
                 defs = [f"-DN8_RBF_{num}"]
                 maps = sorted(m for m, r in rutas.items() if r == num)
+                if num in (107, 108, 109):   # el reproductor NSF: no va en MAPROUT, lo elige el OS (108 VRC7, 109 FDS)
+                    maps = [31]
                 info = {"tipo": "rbf", "rbf": num, "mappers": maps, "usa_clk": True}
+                if num in (107, 108, 109):
+                    info["nsf"] = {108: "vrc7", 109: "fds"}.get(num, "107")
                 nombre = f"rbf{num:03d}"
             h = base.copy()
             h.update(top.read_bytes() + " ".join(defs).encode())

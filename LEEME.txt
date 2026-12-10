@@ -1,4 +1,4 @@
-EmuDrive N8 1.14.0
+EmuDrive N8 1.16.0
 ==================
 
 Emulador del cartucho EverDrive N8 (clon) para Windows. Arranca con TU BIOS, lee la imagen (.img) de tu microSD
@@ -92,6 +92,30 @@ con el reloj de la FPGA: para probar un cambio del Verilog sin Quartus ni microS
 junto a EmuDrive N8.exe, hechos con el OpenFirmware 1.2.0). Con otra carpeta (Elegir la carpeta de modelos)
 solo se usan los mappers que tengan modelo y los demas van en modo rapido. Va mucho mas lento (de ~9 a ~24 fps) y el sonido se corta. No lee
 los .RBF: simula el Verilog de un commit. Los modelos se crean con real/construir.py (ver real/LEEME.md en GitHub).
+
+Novedades de la 1.16 (el reproductor NSF con FDS: 109.RBF)
+------------------------------------------------------------
+  - Emula el 109.RBF del OpenFirmware (PR #2 del fork de SCano92): el reproductor NSF con el chip del FDS, que el OS
+    carga para los NSF que declaran el FDS. RAM en $6000-$DFFF (la SRAM PRG), bancos tambien en $5FF6/$5FF7, el
+    sonido del FDS (el mismo del 254) y la barra FD ($583E). EmuDrive lo reconoce porque el OS nuevo deja en la SRAM
+    los chips que suenan con el RBF elegido ($04, el FDS, solo con el 109). Con el OS 1.2.0 todo sigue como antes.
+  - Comprobado contra el Verilog (verificar/): el sonido del 109 cambio a cambio (2771 iguales), la barra del FDS
+    (396 lecturas iguales) y los bancos de $6000-$FFFF; lo demas sigue igual (108, VRC7, FDS, NSF del 107 y los 199
+    mappers).
+  - Mapper real: modelo del 109 en la carpeta modelos (rbf109); real/construir.py --rbf 109. Los NSF de prueba del
+    FDS dan la misma imagen en los dos modos.
+  - El OS y el NSFPLAY.BIN de la PR #2 tambien arreglan los artefactos graficos del reproductor (los NSF de Gimmick!):
+    en EmuDrive ya no hay escrituras en la PPU fuera del vblank. No hacia falta cambiar EmuDrive para eso.
+
+Novedades de la 1.15 (el reproductor NSF con VRC7: 108.RBF)
+------------------------------------------------------------
+  - Emula el 108.RBF del OpenFirmware (PR #1 del fork de SCano92): el reproductor NSF con el chip VRC7, que el OS
+    carga para los NSF que solo declaran el VRC7 (Lagrange Point). Suena la FM (el VRC7 de EmuDrive, el mismo del
+    mapper 85) y salen las barras F1-F6. EmuDrive lo reconoce porque el OS nuevo deja en la SRAM los chips que
+    suenan con el RBF elegido ($02, el VRC7, solo con el 108). Con el OS 1.2.0 todo sigue como antes (107.RBF).
+  - Comprobado contra el Verilog (verificar/): el sonido del 108 cambio a cambio (1537 iguales) y los niveles F1-F6.
+  - Mapper real: modelo del 108 en la carpeta modelos (rbf108); real/construir.py --rbf 108.
+    Un NSF de prueba con VRC7 da la misma imagen en los dos modos.
 
 Novedades de la 1.14 (los cambios del OpenFirmware 1.2.0)
 ---------------------------------------------------------
