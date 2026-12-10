@@ -88,8 +88,8 @@ Mapper real (Consola -> Mapper real, Ctrl+Mayus+V)
 --------------------------------------------------
 En lugar de los mappers de EmuDrive, el Verilog del OpenFirmware pasado por Verilator a WebAssembly, pin a pin y
 con el reloj de la FPGA: para probar un cambio del Verilog sin Quartus ni microSD y ver en que ciclo sube la IRQ
-(Guardar el registro de IRQ, en CSV). El zip trae ya los modelos de los 196 mappers (en la carpeta modelos,
-junto a EmuDrive N8.exe, hechos con el OpenFirmware f3e93d4). Con otra carpeta (Elegir la carpeta de modelos)
+(Guardar el registro de IRQ, en CSV). El zip trae ya los modelos de los 199 mappers (en la carpeta modelos,
+junto a EmuDrive N8.exe, hechos con el OpenFirmware 1.2.0). Con otra carpeta (Elegir la carpeta de modelos)
 solo se usan los mappers que tengan modelo y los demas van en modo rapido. Va mucho mas lento (de ~9 a ~24 fps) y el sonido se corta. No lee
 los .RBF: simula el Verilog de un commit. Los modelos se crean con real/construir.py (ver real/LEEME.md en GitHub).
 
@@ -109,8 +109,10 @@ Novedades de la 1.14 (los cambios del OpenFirmware 1.2.0)
   - Lo demas de la 1.2.0 (trucos Game Genie, fuente de 224 caracteres, arriba/abajo cambian de pagina, OS.BIN de
     48 KB con overlays) es del OS y funciona solo. Probado con la BIOS de un N8 chino y el OS 1.2.0 compilado.
   - Comprobado contra el Verilog de la 1.2.0 (verificar/): 551 secuencias iguales, con los submapper.
-  - Mapper real: el registro 141 tambien se manda al modelo. Los modelos que trae el zip son de la 1.1.1; para la
-    1.2.0 hay que hacerlos otra vez (Actions -> Modelos del mapper real, o real/construir.py).
+  - Mapper real: el registro 141 tambien se manda al modelo, y el zip trae los modelos de los 199 mappers hechos
+    con el Verilog de la 1.2.0 (los 268, 286 y 319 incluidos).
+  - Los trucos Game Genie que desactivas se recuerdan al cerrar EmuDrive (archivo trucos-gg.bin en la carpeta de
+    datos), como en el cartucho, que los guarda en la memoria con pila.
 
 Novedades de la 1.13.2
 ----------------------
