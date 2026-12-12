@@ -195,6 +195,7 @@ class N8 {
     this.quitarReal();
     const gt = this.trucos();
     if (esGT(gt)) this.trucosPila = gt;
+    this.nResets = 0; this.ultReset = -1e12;
     this.ram.fill(0); this.cpld.fill(0); this.fpgaInicial(); this.sel = 0; this.m4402 = -1; this.spiLibre = 0;
     this.cpld[10] = 1;          // la consola lo lee a 01 al arrancar el OS (la BIOS no lo toca)
     this.prgram.fill(0); this.ciram.fill(0);
@@ -220,11 +221,26 @@ class N8 {
   }
   // RESET de la consola. Corto: el RBF vuelve al menú, salvo los multicartuchos que cambian de juego con cada RESET
   // (mapper 60). Largo (`largo` = true): siempre al menú, como mantener el botón en el OpenFirmware.
+  // OpenFirmware 1.2.1, opción «RESET reinicia el juego» (reg 136 = CART_CFG, bit 0 = 1, n8_os_iface.v): en un juego,
+  // el RESET corto solo reinicia la consola (el mapper sigue como estaba, como en el cartucho original) y vuelve al menú
+  // el tercero de tres RESET seguidos, cada uno a menos de 2 s (de la consola) del anterior: la ráfaga del kit Lava RGB.
+  // En el menú no se cuentan. El OS escribe 0 con un NSF y sin la opción.
   reset(largo) {
     if (!this.on) return;
+    const juego = !!this.mapper && this.mapperNum !== 0xFF;
+    let rafaga = false;
+    if (!largo && juego && (this.fpga[136] & 1)) {
+      const seguido = this.cpu.cycles - this.ultReset < 2 * REGIONES[this.region || 'ntsc'].cpu;
+      if (seguido && this.nResets === 2) { rafaga = true; this.nResets = 0; } else this.nResets = seguido ? this.nResets + 1 : 1;
+      this.ultReset = this.cpu.cycles;
+    }
     if (!largo && this.mapper && this.mapper.resetJuego && this.mapper.resetJuego()) {
       this.cpu.irqLine = 0; this.ppu.reset(); this.apu.reset(); this.cpu.reset(); return;
     }
+    if (!largo && !rafaga && juego && (this.fpga[136] & 1)) {
+      this.cpu.irqLine = 0; this.ppu.reset(); this.apu.reset(); this.cpu.reset(); this.evento('reinicio'); return;
+    }
+    this.nResets = 0; this.ultReset = -1e12;
     this.quitarReal();
     this.mapper = null; this.mapperNum = 0xFF; this.sinMapper = null; this.aplicarExp();
     this.fpga[141] = 0; this.fpga[142] = this.fpga[143] = 0xFF;     // map_reset de n8_os_iface.v

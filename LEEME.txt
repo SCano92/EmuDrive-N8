@@ -72,6 +72,8 @@ Teclado y mandos USB/Xbox (los botones y los ejes). Pulsa una casilla y luego la
   Turbo A / Turbo B (15 pulsaciones por segundo): mando 1 V / C, mando 2 L / H; en el mando USB, botones 1 y 3.
   M (mantener) = microfono (modo Famicom).  Tab (mantener) = avance rapido de la emulacion.
   Ctrl+R = RESET.  Ctrl+Alt+R = RESET largo (siempre al menu).  Ctrl+P = pausa.  F11 = pantalla completa.
+  Con la opcion "RESET reinicia el juego" del OpenFirmware 1.2.1, Ctrl+R reinicia el juego y tres Ctrl+R seguidos
+  (menos de 2 s entre uno y otro) vuelven al menu, como el kit Lava RGB.
   Ctrl+1..4 = tamano.
 
 Solo la BIOS (Consola -> Encender solo con la BIOS, Ctrl+B)
