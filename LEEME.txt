@@ -1,4 +1,4 @@
-EmuDrive N8 1.16.0
+EmuDrive N8 1.18.0
 ==================
 
 Emulador del cartucho EverDrive N8 (clon) para Windows. Arranca con TU BIOS, lee la imagen (.img) de tu microSD
@@ -94,6 +94,15 @@ con el reloj de la FPGA: para probar un cambio del Verilog sin Quartus ni microS
 junto a EmuDrive N8.exe, hechos con el OpenFirmware 1.2.0). Con otra carpeta (Elegir la carpeta de modelos)
 solo se usan los mappers que tengan modelo y los demas van en modo rapido. Va mucho mas lento (de ~9 a ~24 fps) y el sonido se corta. No lee
 los .RBF: simula el Verilog de un commit. Los modelos se crean con real/construir.py (ver real/LEEME.md en GitHub).
+
+Novedades de la 1.18 (el multijuego del OpenFirmware, en pruebas)
+-----------------------------------------------------------------
+  - ROMs de mas de 512 KB por trozos, como en la consola: Action 52 (228, 110.RBF) y los COOLBOY de hasta 32 MB
+    (268, 111.RBF; Pocket Games 150 in 1 convertida a NES 2.0 con tools/multijuego/unif_a_nes.py del OpenFirmware).
+    Cuando el juego pide otro trozo, EmuDrive vuelve al OS, que lo carga de la SD y sigue el juego donde estaba.
+  - Hacen falta en la SD el OS.BIN y los RBF 110 y 111 de esa rama del OpenFirmware.
+  - Solo en el modo rapido: con Mapper real estas ROMs no funcionan. No prueba el .RBF ni los tiempos de la SD:
+    la prueba final es la consola.
 
 Novedades de la 1.16 (el reproductor NSF con FDS: 109.RBF)
 ------------------------------------------------------------
