@@ -115,7 +115,9 @@ def sonido(rtl, tmp, inf, nombre, tb, mods, que, estimulo, pref):
     if r.returncode:
         inf.append(f'- {nombre}: **el Verilog no compila**: `{r.stderr.strip()[:300]}`'); return False
     v = [x for x in corre(['vvp', '-n', vvp], tmp).stdout.split('\n') if x.startswith(pref)]
-    j = corre(['node', f'{AQUI}/js_sonido.js', que, estimulo], tmp)
+    # la pausa del reproductor ($5804, PR #5 del fork de SCano92): si este OpenFirmware no la tiene, EmuDrive tampoco
+    sin = [] if '5804' in open(f'{rtl}/mapper_nsf.v', encoding='utf-8', errors='replace').read() else ['sin5804']
+    j = corre(['node', f'{AQUI}/js_sonido.js', que, estimulo, *sin], tmp)
     j = [x for x in j.stdout.split('\n') if x.startswith(pref)]
     dif = [n for n, (a, b) in enumerate(zip(v, j)) if a.split() != b.split()]
     if not v or len(v) != len(j) or dif:
