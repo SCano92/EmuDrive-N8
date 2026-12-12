@@ -10,6 +10,12 @@
 // 111.RBF: el juego también puede pedir el trozo de $8000 desde la RAM: $5FF2/$5FF3 = vuelta y luego $5FF1 (el cartucho
 // pasa al modo OS en esa escritura). Los registros del 268 se conservan en el modo OS (solo RESET los borra); los del 228
 // vuelven a cero (el OS repite la escritura que eligió el banco).
+// 112.RBF (MMC5 de hasta 1 MiB de PRG y 1 MiB de CHR, mapper_mmc5.v con CACHE = 1; docs/cache-bancos.md del
+// OpenFirmware): caché de bancos. Una tabla de 256 (regs 145/146 del OS: 0-63 PRG en páginas de 16 KiB, 128-255 CHR en
+// páginas de 8 KiB; bit 7 = cargada, bits 5-0 = hueco) dice dónde está cada página en la SRAM. Tras escribir un registro
+// de banco (o el PPUCTRL, o al volver al juego), si a uno en uso le falta su página, la siguiente lectura de la ROM (no
+// la de un vector) para el juego como una falta: $5FF9 = la página, $5FFA = el PPUCTRL del juego. Bits de uso (un bit
+// por hueco de los registros en uso) en $5FE0-$5FEB; el reg 147 los borra.
 // EmuDrive no sabe qué RBF cargó el OS (no ejecuta los .RBF): el multijuego se activa cuando el OS escribe el reg 144 en
 // un RBF recién cargado (solo lo hace el lanzador del multijuego) y se apaga con la siguiente carga de un RBF.
 'use strict';
@@ -22,24 +28,31 @@ class Multijuego {
   apagar() {                                   // RBF nuevo (o encendido)
     this.rbf = false; this.ext = false; this.trozo = 0;
     this.borrar();
-    this.guardado = null;                      // el mapper 268 congelado mientras el OS carga un trozo
+    this.guardado = null;                      // el mapper 268 (o el MMC5) congelado mientras el OS carga un trozo
+    this.c5 = false; this.tabla = new Uint8Array(256); this.cidx = 0; this.refs = new Uint8Array(12); this.ctrl = 0;
+    this.cargas = 0;                           // páginas cargadas (para verificar/)
   }
-  borrar() { this.pend = 0; this.vuelta = 0; this.pet = 0; this.vs = 0; this.pedido = 0; this.wa = 0; this.wd = 0; this.pc = 0; }
+  borrar() { this.pend = 0; this.vuelta = 0; this.pet = 0; this.vs = 0; this.pedido = 0; this.wa = 0; this.wd = 0; this.pc = 0; this.req = -1; }
   // RESET de la consola (map_reset): nada pendiente y los registros del 268, a cero
   reset() { this.borrar(); this.guardado = null; }
 
   // reg 144 en el modo OS
   reg144(v) { this.rbf = true; this.trozo = v & 0x3F; this.pend = 0; }
-  es(m) { return this.rbf && (m === 228 || m === 268); }
+  es(m) { return this.rbf && (m === 228 || m === 268 || (m === 5 && this.c5)); }
+  // 112: la tabla y los bits de uso (modo OS)
+  reg145(v) { this.cidx = v; }
+  reg146(v) { this.c5 = true; this.rbf = true; this.tabla[this.cidx] = v; this.cidx = (this.cidx + 1) & 255; }
+  reg147() { this.refs.fill(0); if (this.guardado && this.guardado.__c5) this.mirar5(this.guardado); }
 
   // ventana del modo OS ($5FF8-$5FFF); -1 = no es nuestra
   ventana(a) {
+    if (this.c5 && a >= 0x5FE0 && a < 0x5FF0) return (a & 15) < 12 ? this.refs[a & 15] : 0;
     if (!this.rbf || a < 0x5FF8 || a > 0x5FFF) return -1;
     const pc = this.pc;
     switch (a & 7) {
       case 0: return this.pend ? 0x4D : 0x00;
-      case 1: return (this.pet ? 0x80 : 0) | this.pedido;
-      case 2: return this.wa & 0xFF;
+      case 1: return this.c5 ? this.pedido : (this.pet ? 0x80 : 0) | this.pedido;
+      case 2: return this.c5 ? this.ctrl : this.wa & 0xFF;
       case 3: return 0x80 | ((this.wa >> 8) & 0x7F);
       case 4: return this.wd;
       case 5: return pc & 0xFF;
@@ -51,6 +64,7 @@ class Multijuego {
   // El mapper del juego (ya creado por n8.js con prgSize = 32 MiB, así prgOff lleva el banco entero). Devuelve el que
   // hay que usar: el 268 guardado si vuelve de una carga.
   envolver(mp, m) {
+    if (m === 5) return this.envolver5(mp);
     if (m === 268) {
       if (this.guardado) { mp = this.guardado; if (mp.irqOn) this.n8.irqMapper(true); }   // la IRQ vuelve a verse
       else mesen268(mp);
@@ -92,12 +106,78 @@ class Multijuego {
   // vuelta al modo OS (vs_ret): mapper $FF, reg 141 y filas a cero
   alOs(mp, m) {
     const n8 = this.n8;
-    this.guardado = m === 268 ? mp : null;
+    this.guardado = (m === 268 || m === 5) ? mp : null;
     n8.mapper = null; n8.mapperNum = 0xFF; n8.fpga[131] = 0xFF; n8.fpga[141] = 0; n8.fpga[142] = n8.fpga[143] = 0xFF;
     n8.irqMapper(false);
     n8.aplicarExp();
   }
 }
+
+// ---------------------------------------------------------------- 112: el MMC5 de mappers.js con la caché
+Multijuego.prototype.envolver5 = function (mp) {
+  if (this.guardado) { mp = this.guardado; if (mp.irqOn) this.n8.irqMapper(true); }
+  this.guardado = null; this.ext = false;
+  if (!mp.__c5) {
+    mp.__c5 = true;
+    const self = this, n8 = this.n8, leer0 = mp.read.bind(mp), escribir0 = mp.write.bind(mp);
+    mp.chr = n8.chr;
+    mp.updChr = function () { self.chr5(this); };
+    mp.read = a => {
+      if (a < 0x8000) return leer0(a);
+      if (self.vs) {
+        const v = [0x6C, 0xFC, 0xFF][self.vs - 1];
+        if (self.vs === 3) { self.vs = 0; self.pend = self.vuelta; self.vuelta = 0; self.alOs(mp, 5); }
+        else self.vs++;
+        return v;
+      }
+      if (self.req >= 0 && a < 0xFFFA) {       // parada: esta lectura ya es el $6C
+        self.pc = a & 0x7FFF; self.pedido = self.req; self.vuelta = 1; self.pet = 0; self.vs = 2;
+        return 0x6C;
+      }
+      const [ram, b] = mp.ventana((a >> 13) & 3);
+      if (ram) return leer0(a);
+      const t = self.tabla[(b >> 1) & 0x3F];
+      return (t & 0x80) ? n8.prgrom[((((t & 0x1F) << 1) | (b & 1)) << 13) | (a & 0x1FFF)] : 0xFF;
+    };
+    mp.write = (a, v) => {
+      escribir0(a, v);
+      if (a >= 0x5100 && a <= 0x5130) { if (a === 0x5101 || (a >= 0x5120 && a <= 0x512B)) mp.updChr(); self.mirar5(mp); }
+    };
+  }
+  mp.updChr(); this.mirar5(mp);
+  return mp;
+};
+// CHR: el banco lógico de 1 KiB de cada ventana, al hueco de la tabla (sin la página: 0)
+Multijuego.prototype.chr5 = function (mp) {
+  const A = mp.ca, B = mp.cb, oa = mp.offA, ob = mp.offB, T = this.tabla;
+  const tr = L => { const t = T[0x80 | ((L >> 3) & 0x7F)]; return (t & 0x80) ? ((((t & 0x3F) << 3) | (L & 7)) << 10) : 0; };
+  for (let i = 0; i < 8; i++) {
+    switch (mp.chrMode) {
+      case 0: oa[i] = tr(A[7] * 8 + i); ob[i] = tr(B[3] * 8 + (i & 3)); break;
+      case 1: oa[i] = tr(A[i < 4 ? 3 : 7] * 4 + (i & 3)); ob[i] = tr(B[3] * 4 + (i & 3)); break;
+      case 2: oa[i] = tr(A[(i >> 1) * 2 + 1] * 2 + (i & 1)); ob[i] = tr(B[((i & 3) >> 1) * 2 + 1] * 2 + (i & 1)); break;
+      default: oa[i] = tr(A[i]); ob[i] = tr(B[i & 3]); break;
+    }
+  }
+};
+// Los registros en uso: ¿a alguno le falta su página? (req, el primero como la FPGA: PRG $5114-$5117, CHR A y B) y los
+// bits de uso de los que sí están
+Multijuego.prototype.mirar5 = function (mp) {
+  const T = this.tabla, pm = mp.prgMode, cm = mp.chrMode, sp = (this.ctrl & 0x20) !== 0;
+  let req = -1;
+  const ve = (pg, base, mk) => { const t = T[pg]; if (t & 0x80) { const h = base + (t & mk); this.refs[h >> 3] |= 1 << (h & 7); } else if (req < 0) req = pg; };
+  const usP = [pm === 3, pm !== 0, (pm & 2) !== 0, true];
+  for (let i = 0; i < 4; i++) {
+    const v = mp.pr[i + 1];
+    if (usP[i] && (i === 3 || (v & 0x80))) ve((v & 0x7F) >> 1, 0, 0x1F);
+  }
+  const pc = v => 0x80 | (((cm === 0 ? v : cm === 1 ? v >> 1 : cm === 2 ? v >> 2 : v >> 3)) & 0x7F);
+  const usA = cm === 0 ? [7] : cm === 1 ? [3, 7] : cm === 2 ? [1, 3, 5, 7] : [0, 1, 2, 3, 4, 5, 6, 7];
+  const usB = !sp ? [] : cm <= 1 ? [3] : cm === 2 ? [1, 3] : [0, 1, 2, 3];
+  for (const i of usA) ve(pc(mp.ca[i]), 32, 0x3F);
+  for (const j of usB) ve(pc(mp.cb[j]), 32, 0x3F);
+  this.req = req;
+};
 
 // El PRG del COOLBOY con el banco entero de 12 bits (Mesen2, MMC3_Coolboy::SelectPrgPage; mapper_coolboy.v con MJ = 1).
 // El CHR, el espejado y la IRQ siguen siendo los de mappers_f4.js.

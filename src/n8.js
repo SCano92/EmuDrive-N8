@@ -400,7 +400,12 @@ class N8 {
   }
   write0(a, v) {
     if (a < 0x2000) { this.ram[a & 0x7FF] = v; return; }
-    if (a < 0x4000) { this.sync(this.cpu.cycles - 1); this.ppu.writeReg(a, v); return; }
+    if (a < 0x4000) {
+      this.sync(this.cpu.cycles - 1); this.ppu.writeReg(a, v);
+      // 112: el PPUCTRL del juego (la FPGA lo mira: sprites de 8x16 y la vuelta con la NMI)
+      if ((a & 7) === 0 && this.mapper && this.mapper.__c5) { this.mj.ctrl = v; this.mj.mirar5(this.mapper); }
+      return;
+    }
     if (a < 0x4020) {
       // el cartucho ve pasar las escrituras del sonido de la consola (el reproductor NSF del 107.RBF las copia)
       if (this.mapper && this.mapper.espiaApu) { this.sync(this.cpu.cycles - 1); this.mapper.espiaApu(a, v); }
@@ -436,7 +441,7 @@ class N8 {
     if (a >= 0x4800 && a < 0x5000) return this.prgrom[((this.fpga[128] << 11) | (a & 0x7FF)) & 0x7FFFF];
     if (a >= 0x6000 && a < 0x8000) return this.prgram[((this.fpga[129] & 0x0F) << 13) | (a & 0x1FFF)];
     if (a >= 0x5400 && a < 0x5600) return this.eepRd(a);
-    if (a >= 0x5FF8 && a < 0x6000) { const v = this.mj.ventana(a); if (v >= 0) return v; }
+    if (a >= 0x5FE0 && a < 0x6000) { const v = this.mj.ventana(a); if (v >= 0) return v; }
     if (a >= 0x8000) {
       if (!this.biosOff()) return this.bios ? this.bios[a & 0x3FFF] : 0xFF;
       if (this.configurando) return 0xFF;
@@ -505,6 +510,9 @@ class N8 {
         }
         this.fpga[this.sel] = v;
         if (this.sel === 144) this.mj.reg144(v);
+        else if (this.sel === 145) this.mj.reg145(v);
+        else if (this.sel === 146) this.mj.reg146(v);
+        else if (this.sel === 147) this.mj.reg147();
         if (this.sel === 137) { this.expVol = (v & 15) / 4; this.apu.expGain = this.expVol; }
       }
     } else if (p === 2) {
