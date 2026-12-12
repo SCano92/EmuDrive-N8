@@ -1,4 +1,4 @@
-// EmuDrive N8 — multijuego del OpenFirmware (110.RBF: mapper 228 / Action 52; 111.RBF: COOLBOY 268 hasta 32 MiB).
+// EmuDrive N8 — multijuego del OpenFirmware (110.RBF: Action 52; 111.RBF: COOLBOY; 112.RBF: MMC5 con caché).
 // GPL-3.0-or-later. Sigue hdl/rtl/n8_os_iface.v («multijuego»), mapper_multi_b.v y mapper_coolboy.v (MJ = 1) y
 // docs/multijuego.md del OpenFirmware.
 //
