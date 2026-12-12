@@ -18,6 +18,7 @@ const { PPU } = require('./ppu');
 const { APU } = require('./apu');
 const { MAPPERS, NOMBRES } = require('./mappers');
 const { MapperReal } = require('./mapper_real');
+const { Multijuego, MAX_PRG } = require('./multijuego');
 const { F1, N1 } = require('./mappers_f1');
 for (const k in F1) if (!MAPPERS[k]) { MAPPERS[k] = F1[k]; NOMBRES[k] = N1[k]; }
 const { F2, N2 } = require('./mappers_f2');
@@ -141,6 +142,7 @@ class N8 {
     this.disk = null; this.sd = new SD(null);
     this.cpld = new Uint8Array(256); this.sel = 0; this.m4402 = -1;
     this.fpga = new Uint8Array(256); this.configurando = false; this.cfgBytes = 0; this.ultimoSpi = 0xFF;
+    this.mj = new Multijuego(this);    // multijuego del 110/111.RBF (src/multijuego.js)
     this.fpgaInicial();
     this.spiLibre = 0;          // ciclo en que el SPI queda libre ($4403 bit 0)
     this.mapper = null; this.mapperNum = 0xFF; this.sinMapper = null;
@@ -228,6 +230,7 @@ class N8 {
     this.quitarReal();
     this.mapper = null; this.mapperNum = 0xFF; this.sinMapper = null; this.aplicarExp();
     this.fpga[141] = 0; this.fpga[142] = this.fpga[143] = 0xFF;     // map_reset de n8_os_iface.v
+    this.mj.reset();                                                 // (y nada pendiente del multijuego)
     this.cpu.irqLine = 0;
     this.ppu.reset(); this.apu.reset();
     this.cpu.reset();
@@ -235,7 +238,7 @@ class N8 {
   }
   evento(t, d) { if (this.onEvento) this.onEvento(t, d); }
   // registros de la FPGA recién configurada (n8_os_iface.v: las filas roja y de información, apagadas)
-  fpgaInicial() { this.fpga.fill(0); this.fpga[142] = this.fpga[143] = 0xFF; this.ntFila = 0; this.ntT = -1e9; }
+  fpgaInicial() { if (this.mj) this.mj.apagar(); this.fpga.fill(0); this.fpga[142] = this.fpga[143] = 0xFF; this.ntFila = 0; this.ntT = -1e9; }
 
   // ------------------------------------------------------------------ tiempo
   // Pone la PPU, la APU y los relojes del mapper al día hasta el ciclo `hasta` de la CPU.
@@ -417,6 +420,7 @@ class N8 {
     if (a >= 0x4800 && a < 0x5000) return this.prgrom[((this.fpga[128] << 11) | (a & 0x7FF)) & 0x7FFFF];
     if (a >= 0x6000 && a < 0x8000) return this.prgram[((this.fpga[129] & 0x0F) << 13) | (a & 0x1FFF)];
     if (a >= 0x5400 && a < 0x5600) return this.eepRd(a);
+    if (a >= 0x5FF8 && a < 0x6000) { const v = this.mj.ventana(a); if (v >= 0) return v; }
     if (a >= 0x8000) {
       if (!this.biosOff()) return this.bios ? this.bios[a & 0x3FFF] : 0xFF;
       if (this.configurando) return 0xFF;
@@ -484,6 +488,7 @@ class N8 {
           return;
         }
         this.fpga[this.sel] = v;
+        if (this.sel === 144) this.mj.reg144(v);
         if (this.sel === 137) { this.expVol = (v & 15) / 4; this.apu.expGain = this.expVol; }
       }
     } else if (p === 2) {
@@ -517,6 +522,12 @@ class N8 {
           return;
         } catch (e) { this.real = null; this.evento('real_error', { mapper: m, error: e.message }); }
       } else this.evento('real_sin_modelo', nsf ? `31 (NSF con ${nsf === 108 ? 'VRC7' : 'FDS'}: RBF ${nsf})` : m);
+    }
+    if (this.mj.es(m)) {                 // multijuego: el banco entero (prgSize = 32 MiB) y la vuelta al OS
+      this.mapper = this.mj.envolver(f(this.ctx(MAX_PRG, chrSize, chrRam)), m);
+      this.aplicarExp();
+      this.evento('juego', { mapper: m, nombre: `${NOMBRES[m]} (multijuego)` });
+      return;
     }
     if (!f) { this.sinMapper = m; this.evento('sin_mapper', m); this.mapper = new (require('./mappers').Mapper)(this.ctx(prgSize, chrSize, chrRam)); this.on = false; return; }
     this.mapper = f(this.ctx(prgSize, chrSize, chrRam));
