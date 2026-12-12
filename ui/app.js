@@ -10,6 +10,7 @@ let revisando = false, sinRevisar = false;   // revisarTarjeta
 const PAL = require('../src/paleta');
 const { NOMBRES } = require('../src/mappers');
 const { Modelos } = require('../src/mapper_real');
+const { Medicion } = require('../src/medir');
 
 const $ = id => document.getElementById(id);
 const BOTONES = ['A', 'B', 'Select', 'Start', 'Arriba', 'Abajo', 'Izquierda', 'Derecha'];   // bit 7 ... bit 0
@@ -310,7 +311,7 @@ function iniciarAudio() {
 }
 function puedeCorrer() { return n8.on && !pausa && !ocupado && !turbo; }
 let cuadros = 0, tFps = performance.now();
-function paso() { leerMandos(); n8.runFrame(); nuevo = true; cuadros++; }
+function paso() { leerMandos(); n8.runFrame(); if (medicion) medicion.fotograma(); nuevo = true; cuadros++; }
 
 // sin sonido (o con la ventana sin foco de audio): ritmo por reloj
 let tUlt = performance.now(), deuda = 0;
@@ -446,7 +447,7 @@ function portada() {
   const b = cargarBios();
   $('p_bios').classList.toggle('ok', b); $('t_bios').textContent = b ? path.basename(A.bios) + ' (16 KB)' : 'Sin elegir: la copia de la BIOS de tu cartucho (N8BIOS.BIN, 16 o 32 KB)';
   $('p_img').classList.toggle('ok', !!disco); $('t_img').textContent = disco ? (disco.carpeta ? rutaCorta() : path.basename(rutaImg)) : 'Sin montar';
-  $('portada').hidden = !!((disco || soloBios) && n8.on);
+  $('portada').hidden = !!((disco || soloBios || medicion) && n8.on);
   $('b_img').textContent = soloBios ? 'Solo BIOS (sin microSD)' : disco ? (disco.carpeta ? rutaCorta() + ' (unidad/carpeta)' : path.basename(rutaImg)) : 'Sin microSD';
 }
 document.addEventListener('click', e => {
@@ -487,27 +488,80 @@ const ACERCA = () => `<h2>EmuDrive N8 1.10</h2>
 <p>El modelo del cartucho sigue <i>tools/bios/maquina.py</i> del proyecto OpenFirmware (GPL-3.0). La BIOS no viene con el programa:
 se usa la copia de tu cartucho. Licencia GPL-3.0-or-later.</p>`;
 
+// ------------------------------------------------------------------ medir los bancos de una ROM grande (src/medir.js)
+// El .nes corre directamente, sin BIOS ni microSD. La RAM con batería se guarda en la carpeta de datos (medir/*.sav)
+// y, al terminar o cerrar, también la medición (medir/*.bancos.gz), por si no se guardó a mano.
+let medicion = null, dirMedir = '';
+ipcRenderer.invoke('datos').then(d => { dirMedir = path.join(d, 'medir'); }).catch(() => {});
+const rutaSav = () => path.join(dirMedir, medicion.nombre.replace(/\.nes$/i, '') + '.sav');
+function empezarMedir(ruta) {
+  if (disco && !desmontar(true)) return;
+  terminarMedir();
+  soloBios = false;
+  let sav = null;
+  const nombre = path.basename(ruta);
+  try { sav = fs.readFileSync(path.join(dirMedir, nombre.replace(/\.nes$/i, '') + '.sav')); } catch (e) {}
+  try { medicion = new Medicion(n8, fs.readFileSync(ruta), nombre, sav); }
+  catch (e) { medicion = null; aviso('No se pudo abrir la ROM: ' + e.message, true); portada(); publicarEstado(); return; }
+  pausa = false;
+  $('b_juego').textContent = nombre + ' (midiendo bancos)';
+  $('b_img').textContent = 'Sin microSD';
+  aviso(`Midiendo los bancos de <b>${nombre}</b> (${medicion.nombreMapper()}). Juega normalmente; al acabar, ` +
+    '<i>Herramientas → Guardar la medición</i>.', false, 8000);
+  portada(); publicarEstado();
+}
+function guardarSavMedir() {
+  if (!medicion || !dirMedir) return;
+  try { fs.mkdirSync(dirMedir, { recursive: true }); fs.writeFileSync(rutaSav(), medicion.sav()); } catch (e) {}
+}
+function guardarMedir(ruta) {
+  if (!medicion) return;
+  guardarSavMedir();
+  try { fs.writeFileSync(ruta, medicion.comprimido()); aviso(`Medición guardada (${Math.round(medicion.cuadro / n8.fps / 60)} min de juego): ${path.basename(ruta)}`); }
+  catch (e) { aviso('No se pudo guardar: ' + e.message, true); }
+}
+function terminarMedir(avisar) {
+  if (!medicion) return;
+  guardarSavMedir();
+  let ruta = '';
+  if (dirMedir && medicion.cuadro > 0) {
+    const t = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+    ruta = path.join(dirMedir, medicion.nombre.replace(/\.nes$/i, '') + '-' + t + '.bancos.gz');
+    try { fs.mkdirSync(dirMedir, { recursive: true }); fs.writeFileSync(ruta, medicion.comprimido()); } catch (e) { ruta = ''; }
+  }
+  medicion.terminar(); medicion = null;
+  $('b_juego').textContent = '';
+  if (avisar) aviso('Medición terminada.' + (ruta ? ' Copia en la carpeta de datos: medir/' + path.basename(ruta) : ''));
+  portada(); publicarEstado();
+}
+setInterval(guardarSavMedir, 10000);
+
 // ------------------------------------------------------------------ menús (proceso principal)
 function publicarEstado() {
   ipcRenderer.send('estado', { modo: A.modo, exp: A.exp, escala: A.escala, filtro: A.filtro, recorte: A.recorte, paleta: A.paleta,
     mute: A.mute, volumen: A.volumen, recientes: A.recientes, montada: !!disco, pausa, soloBios,
-    real: A.real, realMhz: A.realMhz || 0, modelosInfo: textoModelos(), hayIrq: !!(n8.irqLog && n8.irqLog.length) });
+    real: A.real, realMhz: A.realMhz || 0, modelosInfo: textoModelos(), hayIrq: !!(n8.irqLog && n8.irqLog.length),
+    midiendo: !!medicion, medirNombre: medicion ? medicion.nombre.replace(/\.nes$/i, '') + '.bancos.gz' : '' });
   $('b_modo').textContent = MODOS[A.modo] + (A.exp ? ' · sonido del cartucho' : '');
   $('pausado').hidden = !pausa;
 }
 ipcRenderer.on('accion', (e, acc, d) => {
   iniciarAudio(); if (actx && actx.state !== 'running') actx.resume();
   switch (acc) {
-    case 'montar': if (fs.existsSync(d)) montar(d); else aviso('No encuentro ' + d, true); break;
+    case 'montar': terminarMedir(); if (fs.existsSync(d)) montar(d); else aviso('No encuentro ' + d, true); break;
+    case 'medir': empezarMedir(d); break;
+    case 'medirGuardar': guardarMedir(d); break;
+    case 'medirFin': terminarMedir(true); break;
     case 'tarjeta': revisarTarjeta(false); break;
     case 'desmontar': desmontar(); break;
     case 'reset': case 'resetLargo':
+      if (medicion) { medicion.reset(); pausa = false; publicarEstado(); break; }
       if (!disco && !soloBios) break;
       if (!n8.on && n8.sinMapper !== null) n8.on = true;
       if (n8.on) { n8.reset(acc === 'resetLargo'); ocultarAviso(); pausa = false; publicarEstado(); }
       break;
-    case 'soloBios': ponerSoloBios(!soloBios); break;
-    case 'ciclo': cicloEncendido(); break;
+    case 'soloBios': terminarMedir(); ponerSoloBios(!soloBios); break;
+    case 'ciclo': if (medicion) { medicion.reset(); break; } cicloEncendido(); break;
     case 'pausa': pausa = !pausa; publicarEstado(); break;
     case 'bios': A.bios = d; guardarAjustes(); portada(); aviso('BIOS lista: ' + path.basename(d)); if (pendiente) { const r = pendiente; pendiente = ''; montar(r); } break;
     case 'paleta': A.paleta = 'pal'; A.paletaRuta = d; cargarPaleta(); guardarAjustes(); nuevo = true; break;
@@ -533,7 +587,7 @@ ipcRenderer.on('accion', (e, acc, d) => {
     case 'acerca': info(ACERCA()); break;
     case 'salir':
       ocupado = true;
-      try { if (disco && !desmontar(true)) { ocupado = false; break; } } catch (err) { console.error(err); }
+      try { terminarMedir(); if (disco && !desmontar(true)) { ocupado = false; break; } } catch (err) { console.error(err); }
       guardarAjustes();
       ipcRenderer.send('cerrar');
       break;

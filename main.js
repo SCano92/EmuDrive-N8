@@ -99,9 +99,12 @@ function menu() {
     { label: 'Controles', submenu: [
       { label: 'Configurar los mandos…', accelerator: 'CmdOrCtrl+K', click: () => enviar('controles') },
     ] },
-    ...(process.platform === 'win32' ? [{ label: 'Herramientas', submenu: [
-      { label: 'Revisar la microSD (archivos en trozos)…', click: () => enviar('tarjeta') },
-    ] }] : []),
+    { label: 'Herramientas', submenu: [
+      ...(process.platform === 'win32' ? [{ label: 'Revisar la microSD (archivos en trozos)…', click: () => enviar('tarjeta') }, { type: 'separator' }] : []),
+      { label: 'Medir los bancos de una ROM grande (.nes)…', click: elegirMedir },
+      { label: 'Guardar la medición…', enabled: !!estado.midiendo, click: guardarMedir },
+      { label: 'Terminar la medición', enabled: !!estado.midiendo, click: () => enviar('medirFin') },
+    ] },
     { label: 'Ayuda', submenu: [
       { label: 'Teclas y uso', accelerator: 'F1', click: () => enviar('ayuda') },
       { label: 'Acerca de EmuDrive N8', click: () => enviar('acerca') },
@@ -144,6 +147,17 @@ async function guardarIrq() {
   const r = await dialog.showSaveDialog(win, { title: 'Guardar el registro de IRQ del mapper real', defaultPath: 'irq.csv',
     filters: [{ name: 'CSV', extensions: ['csv'] }] });
   if (!r.canceled && r.filePath) enviar('irqCsv', r.filePath);
+}
+// medir los bancos de una ROM grande (src/medir.js): el .nes corre sin BIOS ni microSD
+async function elegirMedir() {
+  const r = await dialog.showOpenDialog(win, { title: 'Elegir la ROM (.nes) para medir sus bancos',
+    filters: [{ name: 'ROM de NES', extensions: ['nes', 'NES'] }], properties: ['openFile'] });
+  if (!r.canceled && r.filePaths[0]) enviar('medir', r.filePaths[0]);
+}
+async function guardarMedir() {
+  const r = await dialog.showSaveDialog(win, { title: 'Guardar la medición de bancos', defaultPath: estado.medirNombre || 'medicion.bancos.gz',
+    filters: [{ name: 'Medición de bancos', extensions: ['gz'] }] });
+  if (!r.canceled && r.filePath) enviar('medirGuardar', r.filePath);
 }
 async function elegirPaleta() {
   const r = await dialog.showOpenDialog(win, { title: 'Cargar una paleta', filters: [{ name: 'Paleta', extensions: ['pal'] }], properties: ['openFile'] });
