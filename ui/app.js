@@ -115,10 +115,11 @@ function cargarPaleta() {
 }
 
 // ------------------------------------------------------------------ montar / desmontar (con la partida a salvo)
-// Si hay un juego en marcha, RESET y dejar que el OS guarde la partida en la SD (como en la consola real).
+// Si hay un juego en marcha, RESET largo y dejar que el OS guarde la partida en la SD (como en la consola real). Largo
+// para que vuelva al menú también con la opción «RESET reinicia el juego» del OS 1.2.1.
 function asegurarPartida() {
   if (!n8.on || !n8.mapper) return 0;
-  n8.reset();
+  n8.reset(true);
   let ult = n8.sd.escrituras, quieto = 0, f = 0;
   for (; f < 1200; f++) {
     n8.runFrame();
@@ -469,7 +470,7 @@ Las partidas se guardan solas en el .img: al desmontar, cambiar de modo o cerrar
 <table>
 <tr><td>Mando 1</td><td>${BOTONES.map(b => b + ' ' + nombreTecla(A.teclas[0][b])).join(' · ')}</td></tr>
 <tr><td>Mando 2</td><td>${BOTONES.map(b => b + ' ' + nombreTecla(A.teclas[1][b])).join(' · ')}</td></tr>
-<tr><td>RESET</td><td><kbd>Ctrl</kbd>+<kbd>R</kbd> (vuelve al menú del cartucho; en los multicartuchos «por reset» pasa al juego siguiente)</td></tr>
+<tr><td>RESET</td><td><kbd>Ctrl</kbd>+<kbd>R</kbd> (vuelve al menú del cartucho; en los multicartuchos «por reset» pasa al juego siguiente; con la opción «RESET reinicia el juego» del OS, reinicia el juego y tres seguidos vuelven al menú)</td></tr>
 <tr><td>RESET largo</td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>R</kbd> (siempre al menú)</td></tr>
 <tr><td>Solo la BIOS</td><td><kbd>Ctrl</kbd>+<kbd>B</kbd> (enciende sin microSD, para probar la BIOS)</td></tr>
 <tr><td>Turbo</td><td>Turbo A / Turbo B en <i>Controles</i> (mando 1: ${nombreTecla(A.teclas[0]['Turbo A'])} / ${nombreTecla(A.teclas[0]['Turbo B'])})</td></tr>

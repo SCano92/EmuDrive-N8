@@ -12,6 +12,12 @@
 // elegido: $02 (el VRC7) solo con el 108. Así lo reconoce EmuDrive (además de la cabecera NESM en 0x7FE80). Con él:
 // $9010 índice / $9030 dato al VRC7 de EmuDrive (vrc7.js, el del mapper 85), $5803 canales FM que suenan y
 // $5838-$583D nivel de los canales FM (tecla y volumen de $20-$25 / $30-$35, como mapper_nsf.v con VRC7 = 1).
+//
+// $5804 (escritura, OpenFirmware PR #5 de SCano92, en los tres RBF): D0 = 1 es el silencio de la pausa del
+// reproductor. La salida de los chips de expansión se queda en su nivel de reposo (en EmuDrive, 0: todos los chips
+// dan 0 en silencio) pero los chips siguen andando, así que al quitar la pausa la música sigue donde estaba. El
+// NSFPLAY.BIN lo pone en la pausa y lo quita al seguir y al cambiar de pista; el RESET lo borra (EmuDrive vuelve al
+// menú y el mapper se crea de nuevo).
 // GPL-3.0-or-later.
 'use strict';
 const { MAPPERS, Mapper } = require('./mappers');
@@ -32,7 +38,7 @@ class NSFX extends Mapper {
     const otro = this.eF || this.e7;
     this.eV6 = !otro && !!(cfg & 4); this.eM5 = !otro && !!(cfg & 0x10); this.eN = !otro && !!(cfg & 0x20); this.e5B = !otro && !!(cfg & 0x40);
     this.fr = 0; this.fkey = 0; this.fvol = new Uint8Array(6).fill(15);
-    this.o67 = [0, 0]; this.fds = this.eF ? new FDSSnd() : null;
+    this.o67 = [0, 0]; this.fds = this.eF ? new FDSSnd() : null; this.mudo = 0;
     const sub = id => MAPPERS[id]({ prg: new Uint8Array(0x8000), chr: new Uint8Array(0x2000), wram: new Uint8Array(0x20000),
       ciram: new Uint8Array(0x1000), prgSize: 0x8000, chrSize: 0x2000, chrRam: true, cfg: 0, irq: () => {},
       cycles: c.cycles, ppuTime: c.ppuTime, ppu: c.ppu });
@@ -76,6 +82,7 @@ class NSFX extends Mapper {
   // escrituras en el sonido de la consola ($4000-$401F): el cartucho las ve pasar (n8.js)
   espiaApu(a, v) { this.pend = [a, v]; }
   write(a, v) {
+    if (a === 0x5804) { this.mudo = v & 1; return; }                      // el silencio de la pausa
     if (this.eF) {
       if (a >= 0x6000 && a < 0xE000) { this.prg[a < 0x8000 ? this.o67[(a >> 12) & 1] | (a & 0xFFF) : this.o4[(a >> 12) & 7] | (a & 0xFFF)] = v; return; }
       if (a === 0x5FF6 || a === 0x5FF7) { this.o67[a & 1] = (v % this.n4) << 12; return; }
@@ -167,6 +174,12 @@ class NSFX extends Mapper {
   }
   cpuClock() {
     if (this.pend) { this.niv.ciclo(this.pend[0], this.pend[1], this.eM5); this.pend = null; } else this.niv.ciclo(-1, 0, this.eM5); for (const s of this.chips) if (s.needsClock) s.cpuClock(); if (this.fds) this.fds.reloj(); }
-  audio() { let s = 0; for (const k of this.chips) s += k.audio(); if (this.fds) s += this.fds.out * U_FDS; return s; }
+  // la salida de 10 bits del Verilog (snd de mapper_nsf.v) en el 108 y el 109: para verificar/js_sonido.js
+  salida() {
+    if (this.e7) { if (this.mudo) return 512; const l = 512 + (this.v7.fm.sample >> 4); return l < 0 ? 0 : l > 1023 ? 1023 : l; }
+    if (this.eF) return this.mudo ? 0 : this.fds.out << 4;
+    return 0;
+  }
+  audio() { if (this.mudo) return 0; let s = 0; for (const k of this.chips) s += k.audio(); if (this.fds) s += this.fds.out * U_FDS; return s; }
 }
 module.exports = { NSFX };

@@ -1,9 +1,11 @@
 // Los chips de sonido de EmuDrive con los mismos estímulos que tb_fm.v, tb_fds.v, tb_nsf.v, tb_nsf7.v y tb_nsf9.v.
-// Uso: node js_sonido.js fm|fds|nsf|nsf7|nsf9 <estímulo>
+// Uso: node js_sonido.js fm|fds|nsf|nsf7|nsf9 <estímulo> [sin5804]
 const fs = require('fs'), path = require('path');
 const SRC = path.join(__dirname, '..', 'src');
-const [, , que, archivo] = process.argv;
-const lineas = fs.readFileSync(archivo, 'utf8').split('\n').map(l => l.trim().split(/\s+/));
+const [, , que, archivo, opcion] = process.argv;
+// sin5804: el OpenFirmware no tiene la pausa del reproductor ($5804): esas escrituras se cambian por un ciclo sin nada
+const lineas = fs.readFileSync(archivo, 'utf8').split('\n').map(l => l.trim().split(/\s+/))
+  .map(t => (opcion === 'sin5804' && t[0] === 'W' && parseInt(t[1], 16) === 0x5804) ? ['I', '1'] : t);
 const out = [];
 if (que === 'fm') {
   const { VRC7FM } = require(path.join(SRC, 'vrc7'));
@@ -42,7 +44,7 @@ if (que === 'fm') {
   const m = new NSFX(c);
   if (!m.e7) throw new Error('no reconoce el 108.RBF');
   let ultimo = 512;
-  const muestra = () => { let l = 512 + (m.v7.fm.sample >> 4); l = l < 0 ? 0 : l > 1023 ? 1023 : l; if (l !== ultimo) { ultimo = l; out.push('S ' + l); } };
+  const muestra = () => { const l = m.salida(); if (l !== ultimo) { ultimo = l; out.push('S ' + l); } };
   for (const t of lineas) {
     if (t[0] === 'W') { m.write(parseInt(t[1], 16), parseInt(t[2], 16)); m.cpuClock(); muestra(); }
     else if (t[0] === 'I') for (let k = 0; k < +t[1]; k++) { m.cpuClock(); muestra(); }
@@ -57,7 +59,7 @@ if (que === 'fm') {
   const m = new NSFX(c);
   if (!m.eF) throw new Error('no reconoce el 109.RBF');
   let ultimo = 0;
-  const muestra = () => { const l = m.fds.out << 4; if (l !== ultimo) { ultimo = l; out.push('S ' + l); } };
+  const muestra = () => { const l = m.salida(); if (l !== ultimo) { ultimo = l; out.push('S ' + l); } };
   for (const t of lineas) {
     if (t[0] === 'W') { m.write(parseInt(t[1], 16), parseInt(t[2], 16)); m.cpuClock(); muestra(); }
     else if (t[0] === 'I') for (let k = 0; k < +t[1]; k++) { m.cpuClock(); muestra(); }
