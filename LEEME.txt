@@ -1,4 +1,4 @@
-EmuDrive N8 1.18.3
+EmuDrive N8 1.18.4
 ==================
 
 Emulador del cartucho EverDrive N8 (clon) para Windows. Arranca con TU BIOS, lee la imagen (.img) de tu microSD
@@ -32,11 +32,12 @@ de modo y al apagar y encender. No hace falta ser administrador y no se toca la 
   - EmuDrive no borra nada de la tarjeta.
   - En la SD virtual los archivos nunca estan fragmentados: un fallo de "RBF fragmentado" de la tarjeta real no se ve.
     Por eso (1.9), al montar la unidad de la tarjeta, EmuDrive revisa los archivos que el cartucho lee de un tiron
-    (EDFC\OS.BIN y EDFC\MAPS\*.RBF) y avisa si alguno esta en trozos. Ver "Archivos en trozos".
+    (EDFC\OS.BIN, EDFC\OSX.BIN, EDFC\MAPS\*.RBF y EDFC\STATES\*) y avisa si alguno esta en trozos. Ver "Archivos en trozos".
 
 Archivos en trozos (Herramientas -> Revisar la microSD)
 -------------------------------------------------------
-La BIOS y el OS leen EDFC\OS.BIN y EDFC\MAPS\*.RBF de un tiron: si al copiarlos Windows los dejo en trozos
+La BIOS y el OS leen EDFC\OS.BIN, EDFC\OSX.BIN (OpenFirmware 1.3.0.59), EDFC\MAPS\*.RBF y los save states
+(EDFC\STATES) de un tiron: si al copiarlos Windows los dejo en trozos
 (pasa al reemplazar archivos en una tarjeta usada), la consola falla con "RBF fragmentado en la SD" o pantalla negra.
 EmuDrive lo revisa solo al montar la unidad y, a mano, en Herramientas -> Revisar la microSD. Si hay trozos, ofrece
 juntarlos sin formatear: usa la desfragmentacion de Windows (el propio Windows mueve los datos y cambia la FAT),
@@ -94,6 +95,12 @@ con el reloj de la FPGA: para probar un cambio del Verilog sin Quartus ni microS
 junto a EmuDrive N8.exe, hechos con el OpenFirmware 1.2.0). Con otra carpeta (Elegir la carpeta de modelos)
 solo se usan los mappers que tengan modelo y los demas van en modo rapido. Va mucho mas lento (de ~9 a ~24 fps) y el sonido se corta. No lee
 los .RBF: simula el Verilog de un commit. Los modelos se crean con real/construir.py (ver real/LEEME.md en GitHub).
+
+Novedades de la 1.18.4
+----------------------
+  - Revisar / juntar la microSD (Herramientas): ademas de EDFC\OS.BIN y los .RBF, mira EDFC\OSX.BIN (el archivo nuevo
+    del OpenFirmware 1.3.0.59, con el multijuego: si esta en trozos, el multijuego da "SD read error: F2") y los save
+    states de EDFC\STATES.
 
 Novedades de la 1.18.3
 ----------------------

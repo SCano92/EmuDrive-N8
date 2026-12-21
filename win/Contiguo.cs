@@ -1,5 +1,5 @@
 // Contiguo.cs — revisar y juntar (desfragmentar) los archivos de la microSD que el cartucho necesita seguidos:
-// EDFC\OS.BIN y EDFC\MAPS\*.RBF. La BIOS y el OS los leen de un tirón (una lectura múltiple desde el primer
+// EDFC\OS.BIN, EDFC\OSX.BIN, EDFC\MAPS\*.RBF y EDFC\STATES\*. La BIOS y el OS los leen de un tirón (una lectura múltiple desde el primer
 // clúster); si están en trozos, al FPGA le llegan datos de otros archivos («RBF fragmentado en la SD»).
 //
 // Usa la desfragmentación que trae Windows (FSCTL_GET_RETRIEVAL_POINTERS, FSCTL_GET_VOLUME_BITMAP y
@@ -143,6 +143,9 @@ public static class Contiguo
         var l = new List<string>();
         string os = Path.Combine(raiz, "EDFC", "OS.BIN");
         if (File.Exists(os)) l.Add(os);
+        // OpenFirmware 1.3.0.59: las ranuras de overlays de más (multijuego, COOLBOY); el OS exige que esté seguido.
+        string osx = Path.Combine(raiz, "EDFC", "OSX.BIN");
+        if (File.Exists(osx)) l.Add(osx);
         string maps = Path.Combine(raiz, "EDFC", "MAPS");
         if (Directory.Exists(maps))
         {
@@ -151,6 +154,14 @@ public static class Contiguo
                 if (a.EndsWith(".RBF", StringComparison.OrdinalIgnoreCase)) rbf.Add(a);
             rbf.Sort(StringComparer.OrdinalIgnoreCase);
             l.AddRange(rbf);
+        }
+        // Los save states (EDFC\STATES): el OS los crea seguidos, pero copiados desde el PC pueden quedar en trozos.
+        string st = Path.Combine(raiz, "EDFC", "STATES");
+        if (Directory.Exists(st))
+        {
+            var ss = new List<string>(Directory.GetFiles(st));
+            ss.Sort(StringComparer.OrdinalIgnoreCase);
+            l.AddRange(ss);
         }
         return l;
     }

@@ -189,7 +189,7 @@ function montar(ruta) {
 }
 
 // ------------------------------------------------------------------ archivos en trozos en la microSD real
-// La BIOS y el OS leen EDFC/OS.BIN y EDFC/MAPS/*.RBF de un tirón: si están en trozos, el cartucho falla («RBF
+// La BIOS y el OS leen EDFC/OS.BIN, EDFC/OSX.BIN, EDFC/MAPS/*.RBF y EDFC/STATES/* de un tirón: si están en trozos, el cartucho falla («RBF
 // fragmentado en la SD») aunque en EmuDrive todo vaya bien (su SD virtual nunca tiene trozos). Al montar una unidad
 // se revisa sola (auto: solo avisa si hay algo); el menú Herramientas lo hace a mano. Juntar: src/tarjeta.js.
 async function revisarTarjeta(auto) {
