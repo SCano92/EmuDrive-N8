@@ -16,6 +16,11 @@
 // de banco (o el PPUCTRL, o al volver al juego), si a uno en uso le falta su página, la siguiente lectura de la ROM (no
 // la de un vector) para el juego como una falta: $5FF9 = la página, $5FFA = el PPUCTRL del juego. Bits de uso (un bit
 // por hueco de los registros en uso) en $5FE0-$5FEB; el reg 147 los borra.
+// 117.RBF (1.18.5; mapper_mmc5.v con CACHE = 2, el que usa el OS desde la 1.3.0.43 para los MMC5 de más de 512 KiB):
+// la PRG en páginas de 8 KiB (tabla 0-127, 64 huecos) por ventana de la CPU (los cuatro modos; las cuatro ventanas en uso),
+// bits de uso $5FE0-$5FE7 PRG y $5FE8-$5FEF CHR. Se reconoce porque el OS pone una página PRG por encima de la 63.
+// ExRAM en modo 1 (112 y 117; Mega Man 7): cada tile del fondo busca su página de 8 KiB ({1, $5130, ExRAM[5:1]}) en la
+// tabla; si no está, basura y una parada con esa página (se borra cuando el OS la carga); si está, su bit de uso.
 // EmuDrive no sabe qué RBF cargó el OS (no ejecuta los .RBF): el multijuego se activa cuando el OS escribe el reg 144 en
 // un RBF recién cargado (solo lo hace el lanzador del multijuego) y se apaga con la siguiente carga de un RBF.
 'use strict';
@@ -29,7 +34,10 @@ class Multijuego {
     this.rbf = false; this.ext = false; this.trozo = 0;
     this.borrar();
     this.guardado = null;                      // el mapper 268 (o el MMC5) congelado mientras el OS carga un trozo
-    this.c5 = false; this.tabla = new Uint8Array(256); this.cidx = 0; this.refs = new Uint8Array(12); this.ctrl = 0;
+    this.c5 = false; this.tabla = new Uint8Array(256); this.cidx = 0; this.refs = new Uint8Array(16); this.ctrl = 0; this.mask = 0;
+    this.k = 1;                                // 1 = 112 (PRG en páginas de 16 KiB), 2 = 117 (de 8 KiB)
+    this.eFalta = false; this.ePag = 0;        // ExRAM en modo 1: la página de un tile que no estaba (e_falta, e_pag)
+    this.paradas = 0;                          // paradas de la caché (para verificar/ y el aviso)
     this.cargas = 0;                           // páginas cargadas (para verificar/)
   }
   borrar() { this.pend = 0; this.vuelta = 0; this.pet = 0; this.vs = 0; this.pedido = 0; this.wa = 0; this.wd = 0; this.pc = 0; this.req = -1; }
@@ -41,19 +49,24 @@ class Multijuego {
   es(m) { return this.rbf && (m === 228 || m === 268 || (m === 5 && this.c5)); }
   // 112: la tabla y los bits de uso (modo OS)
   reg145(v) { this.cidx = v; }
-  reg146(v) { this.c5 = true; this.rbf = true; this.tabla[this.cidx] = v; this.cidx = (this.cidx + 1) & 255; }
+  reg146(v) {
+    this.c5 = true; this.rbf = true;
+    if (this.cidx >= 64 && this.cidx < 128 && (v & 0x80)) this.k = 2;
+    if (this.eFalta && this.cidx === this.ePag && (v & 0x80)) this.eFalta = false;   // el OS la cargó
+    this.tabla[this.cidx] = v; this.cidx = (this.cidx + 1) & 255;
+  }
   reg147() { this.refs.fill(0); if (this.guardado && this.guardado.__c5) this.mirar5(this.guardado); }
 
   // ventana del modo OS ($5FF8-$5FFF); -1 = no es nuestra
   ventana(a) {
-    if (this.c5 && a >= 0x5FE0 && a < 0x5FF0) return (a & 15) < 12 ? this.refs[a & 15] : 0;
+    if (this.c5 && a >= 0x5FE0 && a < 0x5FF0) return (a & 15) < (this.k === 2 ? 16 : 12) ? this.refs[a & 15] : 0;
     if (!this.rbf || a < 0x5FF8 || a > 0x5FFF) return -1;
     const pc = this.pc;
     switch (a & 7) {
       case 0: return this.pend ? 0x4D : 0x00;
       case 1: return this.c5 ? this.pedido : (this.pet ? 0x80 : 0) | this.pedido;
       case 2: return this.c5 ? this.ctrl : this.wa & 0xFF;
-      case 3: return 0x80 | ((this.wa >> 8) & 0x7F);
+      case 3: return this.c5 ? this.mask : 0x80 | ((this.wa >> 8) & 0x7F);
       case 4: return this.wd;
       case 5: return pc & 0xFF;
       case 6: return (this.pet ? 0 : 0x80) | ((pc >> 8) & 0x7F);
@@ -131,13 +144,30 @@ Multijuego.prototype.envolver5 = function (mp) {
         return v;
       }
       if (self.req >= 0 && a < 0xFFFA) {       // parada: esta lectura ya es el $6C
-        self.pc = a & 0x7FFF; self.pedido = self.req; self.vuelta = 1; self.pet = 0; self.vs = 2;
+        self.pc = a & 0x7FFF; self.pedido = self.req; self.vuelta = 1; self.pet = 0; self.vs = 2; self.paradas++;
         return 0x6C;
       }
       const [ram, b] = mp.ventana((a >> 13) & 3);
       if (ram) return leer0(a);
+      if (self.k === 2) {
+        const t = self.tabla[b & 0x7F];
+        return (t & 0x80) ? n8.prgrom[((t & 0x3F) << 13) | (a & 0x1FFF)] : 0xFF;
+      }
       const t = self.tabla[(b >> 1) & 0x3F];
       return (t & 0x80) ? n8.prgrom[((((t & 0x1F) << 1) | (b & 1)) << 13) | (a & 0x1FFF)] : 0xFF;
+    };
+    // ExRAM en modo 1: el tile busca su página en la tabla (mapper_mmc5.v, tabla_e)
+    const chrRead0 = mp.chrRead.bind(mp);
+    mp.chrRead = function (a) {
+      if (this.exMode !== 1 || !this.exLeido) return chrRead0(a);
+      const idx = 0x80 | ((this.hiChr & 3) << 5) | (this.exBank >> 1), t = self.tabla[idx];
+      if (!(t & 0x80)) {
+        if (!self.eFalta) { self.eFalta = true; self.ePag = idx; if (self.req < 0) self.req = idx; }
+        return 0xFF;
+      }
+      const h = (self.k === 2 ? 64 : 32) + (t & 0x3F);
+      self.refs[h >> 3] |= 1 << (h & 7);
+      return this.chr[((t & 0x3F) << 13) | ((this.exBank & 1) << 12) | (a & 0xFFF)];
     };
     mp.write = (a, v) => {
       escribir0(a, v);
@@ -163,19 +193,26 @@ Multijuego.prototype.chr5 = function (mp) {
 // Los registros en uso: ¿a alguno le falta su página? (req, el primero como la FPGA: PRG $5114-$5117, CHR A y B) y los
 // bits de uso de los que sí están
 Multijuego.prototype.mirar5 = function (mp) {
-  const T = this.tabla, pm = mp.prgMode, cm = mp.chrMode, sp = (this.ctrl & 0x20) !== 0;
+  const T = this.tabla, pm = mp.prgMode, cm = mp.chrMode, sp = (this.ctrl & 0x20) !== 0, k2 = this.k === 2;
   let req = -1;
   const ve = (pg, base, mk) => { const t = T[pg]; if (t & 0x80) { const h = base + (t & mk); this.refs[h >> 3] |= 1 << (h & 7); } else if (req < 0) req = pg; };
-  const usP = [pm === 3, pm !== 0, (pm & 2) !== 0, true];
-  for (let i = 0; i < 4; i++) {
-    const v = mp.pr[i + 1];
-    if (usP[i] && (i === 3 || (v & 0x80))) ve((v & 0x7F) >> 1, 0, 0x1F);
+  if (k2) {                                    // 117: las cuatro ventanas de la CPU, por su banco de 8 KiB
+    for (let w = 0; w < 4; w++) { const [ram, b] = mp.ventana(w); if (!ram) ve(b & 0x7F, 0, 0x3F); }
+  } else {
+    const usP = [pm === 3, pm !== 0, (pm & 2) !== 0, true];
+    for (let i = 0; i < 4; i++) {
+      const v = mp.pr[i + 1];
+      if (usP[i] && (i === 3 || (v & 0x80))) ve((v & 0x7F) >> 1, 0, 0x1F);
+    }
   }
   const pc = v => 0x80 | (((cm === 0 ? v : cm === 1 ? v >> 1 : cm === 2 ? v >> 2 : v >> 3)) & 0x7F);
-  const usA = cm === 0 ? [7] : cm === 1 ? [3, 7] : cm === 2 ? [1, 3, 5, 7] : [0, 1, 2, 3, 4, 5, 6, 7];
-  const usB = !sp ? [] : cm <= 1 ? [3] : cm === 2 ? [1, 3] : [0, 1, 2, 3];
-  for (const i of usA) ve(pc(mp.ca[i]), 32, 0x3F);
-  for (const j of usB) ve(pc(mp.cb[j]), 32, 0x3F);
+  // en uso: con sprites de 8x16 los dos juegos; con 8x8, el último escrito (como el MMC5 y mapper_mmc5.v)
+  const usA = !(sp || !mp.ultB) ? [] : cm === 0 ? [7] : cm === 1 ? [3, 7] : cm === 2 ? [1, 3, 5, 7] : [0, 1, 2, 3, 4, 5, 6, 7];
+  const usB = !(sp || mp.ultB) ? [] : cm <= 1 ? [3] : cm === 2 ? [1, 3] : [0, 1, 2, 3];
+  const cb = k2 ? 64 : 32;
+  for (const i of usA) ve(pc(mp.ca[i]), cb, 0x3F);
+  for (const j of usB) ve(pc(mp.cb[j]), cb, 0x3F);
+  if (req < 0 && this.eFalta && mp.exMode === 1) req = this.ePag;
   this.req = req;
 };
 

@@ -62,6 +62,12 @@ function menu() {
       { type: 'separator' },
       check('Sonido de expansión del cartucho (VRC6, Namco 163, 5B)', 'exp'),
       { type: 'separator' },
+      { label: 'Tiempos de la microSD', submenu: [
+        radio('Como una microSD real (las paradas de la caché y los multijuegos duran lo que en la consola)', 'sd', 'real'),
+        radio('Lenta (una tarjeta vieja o llena: el peor caso)', 'sd', 'lenta'),
+        radio('Instantánea (sin esperas de la tarjeta)', 'sd', 'instantanea'),
+      ] },
+      { type: 'separator' },
       { label: 'Mapper real (Verilog del OpenFirmware)', submenu: [
         check('Usar el mapper real cuando haya modelo (más lento)', 'real', { accelerator: 'CmdOrCtrl+Shift+V' }),
         { label: estado.modelosInfo || '(sin modelos)', enabled: false },

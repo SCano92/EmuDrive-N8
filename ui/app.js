@@ -32,6 +32,7 @@ const DEF = {
   mic: 'KeyM', turbo: 'Tab',
   // modo «mapper real»: carpeta de modelos de real/construir.py (vacía = la carpeta modelos junto al programa)
   real: false, modelos: '', realMhz: 0,
+  sd: 'real',                         // tiempos de la microSD (1.18.5): 'real', 'lenta' o 'instantanea'
 };
 let A;
 try { A = Object.assign(JSON.parse(JSON.stringify(DEF)), JSON.parse(localStorage.getItem('emudrive') || '{}')); } catch (e) { A = JSON.parse(JSON.stringify(DEF)); }
@@ -79,7 +80,7 @@ n8.onEvento = (t, d) => {
       'Solo arranca con el cargador del 255.RBF de fábrica, que EmuDrive N8 no tiene: usa el OpenFirmware.', true, 0);
   } else if (t === 'cuelgue') aviso(`La CPU se ha parado (opcode $${d.op.toString(16).toUpperCase()} en $${d.pc.toString(16).toUpperCase()}). Pulsa RESET.`, true, 0);
 };
-n8.setModo(A.modo); n8.setExp(A.exp);
+n8.setModo(A.modo); n8.setExp(A.exp); n8.setSd(A.sd || 'real');
 
 // ------------------------------------------------------------------ mapper real
 const modelos = new Modelos();
@@ -540,7 +541,7 @@ setInterval(guardarSavMedir, 10000);
 function publicarEstado() {
   ipcRenderer.send('estado', { modo: A.modo, exp: A.exp, escala: A.escala, filtro: A.filtro, recorte: A.recorte, paleta: A.paleta,
     mute: A.mute, volumen: A.volumen, recientes: A.recientes, montada: !!disco, pausa, soloBios,
-    real: A.real, realMhz: A.realMhz || 0, modelosInfo: textoModelos(), hayIrq: !!(n8.irqLog && n8.irqLog.length),
+    real: A.real, realMhz: A.realMhz || 0, sd: A.sd || 'real', modelosInfo: textoModelos(), hayIrq: !!(n8.irqLog && n8.irqLog.length),
     midiendo: !!medicion, medirNombre: medicion ? medicion.nombre.replace(/\.nes$/i, '') + '.bancos.gz' : '' });
   $('b_modo').textContent = MODOS[A.modo] + (A.exp ? ' · sonido del cartucho' : '');
   $('pausado').hidden = !pausa;
@@ -570,6 +571,7 @@ ipcRenderer.on('accion', (e, acc, d) => {
       Object.assign(A, d);
       if (d.exp !== undefined) n8.setExp(A.exp);
       if (d.realMhz !== undefined) n8.realMhz = A.realMhz;
+      if (d.sd !== undefined) n8.setSd(A.sd);
       if (d.real !== undefined || d.modelos !== undefined) { guardarAjustes(); cargarModelos(true); break; }
       if (d.paleta === 'nes') cargarPaleta();
       if (d.escala !== undefined || d.recorte !== undefined) pedirTamano();

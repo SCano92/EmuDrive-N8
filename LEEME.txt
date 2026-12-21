@@ -1,4 +1,4 @@
-EmuDrive N8 1.18.4
+EmuDrive N8 1.18.5
 ==================
 
 Emulador del cartucho EverDrive N8 (clon) para Windows. Arranca con TU BIOS, lee la imagen (.img) de tu microSD
@@ -95,6 +95,18 @@ con el reloj de la FPGA: para probar un cambio del Verilog sin Quartus ni microS
 junto a EmuDrive N8.exe, hechos con el OpenFirmware 1.2.0). Con otra carpeta (Elegir la carpeta de modelos)
 solo se usan los mappers que tengan modelo y los demas van en modo rapido. Va mucho mas lento (de ~9 a ~24 fps) y el sonido se corta. No lee
 los .RBF: simula el Verilog de un commit. Los modelos se crean con real/construir.py (ver real/LEEME.md en GitHub).
+
+Novedades de la 1.18.5
+----------------------
+  - La cache del 117.RBF del OpenFirmware (MMC5 de mas de 512 KiB, como Mega Man 7, Mortal Kombat 4 o el Super Mario
+    Crossover): la PRG en paginas de 8 KiB (64 huecos) y la ExRAM en modo 1 (cada tile del fondo busca su pagina; si no
+    esta, una parada). Hasta ahora EmuDrive solo tenia el 112 (paginas de 16 KiB) y esos juegos no iban bien con el OS.
+  - Consola > Tiempos de la microSD: "Como una microSD real" (por defecto), "Lenta" o "Instantanea". La tarjeta tarda
+    en dar cada lectura y queda ocupada tras cada escritura, como una de verdad: las paradas de la cache y de los
+    multijuegos duran parecido a la consola (una parada de una pagina de Mega Man 7, unos 0,4 s).
+  - $5FFB en las paradas de la cache: el PPUMASK del juego (antes, otra cosa).
+  - La cache del 112/117 mira el juego de registros de CHR que toca con sprites de 8x8 (el ultimo escrito, A o B), como
+    la FPGA.
 
 Novedades de la 1.18.4
 ----------------------

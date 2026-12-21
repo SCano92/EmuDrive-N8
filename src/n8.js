@@ -33,8 +33,19 @@ for (const k in F4) { MAPPERS[k] = F4[k]; NOMBRES[k] = N4[k]; }
 { const { NSFX } = require('./nsf_exp'); MAPPERS[31] = c => new NSFX(c); NOMBRES[31] = 'NSF (31)'; }
 
 // ---------------------------------------------------------------- SD en modo SPI (SDHC)
+// Tiempos de una tarjeta de verdad (1.18.5): una lectura (CMD17/18) no da el token $FE hasta pasado el tiempo de acceso,
+// cada bloque siguiente de una lectura múltiple espera un poco, y tras escribir un bloque la tarjeta contesta «ocupada»
+// ($00) un rato. En segundos; `velocidad` en n8.setSd(): 'instantanea' (como antes), 'real' (una SanDisk de 16 GB clase 10
+// como la de la consola probada: calibrado con el trozo de 512 KiB del multijuego, 4-10 s en la consola) y 'lenta'.
+const SD_TIEMPOS = {
+  instantanea: { acceso: 0, bloque: 0, escritura: 0 },
+  real: { acceso: 0.0015, bloque: 0.0004, escritura: 0.004 },
+  lenta: { acceso: 0.006, bloque: 0.0015, escritura: 0.03 },
+};
 class SD {
   constructor(disk) {
+    this.ahora = 0; this.hz = 1789773; this.t = SD_TIEMPOS.instantanea;
+    this.barrera = -1; this.listo = 0; this.relleno = 0xFF;   // hasta el ciclo `listo`, el byte `barrera` de la cola espera
     this.disk = disk; this.cmd = []; this.q = new Uint8Array(1024); this.qr = 0; this.qw = 0;
     this.idle = true; this.acmd = false; this.app41 = 0; this.modo = null; this.bloque = 0; this.wbuf = null; this.wn = 0;
     this.lecturas = 0; this.escrituras = 0;
@@ -42,15 +53,24 @@ class SD {
   push(b) { if (this.qw >= this.q.length) { const n = new Uint8Array(this.q.length * 2); n.set(this.q); this.q = n; } this.q[this.qw++] = b; }
   pushA(a) { for (let i = 0; i < a.length; i++) this.push(a[i]); }
   vacia() { return this.qr >= this.qw; }
-  limpiar() { this.qr = this.qw = 0; }
-  pop() { if (this.qr >= this.qw) return -1; const v = this.q[this.qr++]; if (this.qr === this.qw) this.qr = this.qw = 0; return v; }
-  datos(b) {
+  limpiar() { this.qr = this.qw = 0; this.barrera = -1; }
+  pop() {
+    if (this.qr >= this.qw) return -1;
+    if (this.qr === this.barrera) { if (this.ahora < this.listo) return this.relleno; this.barrera = -1; }
+    const v = this.q[this.qr++];
+    if (this.qr === this.qw) { this.qr = this.qw = 0; this.barrera = -1; }
+    return v;
+  }
+  // el siguiente byte de la cola espera `seg` segundos (devolviendo `relleno` mientras tanto)
+  esperar(seg, relleno) { if (seg > 0) { this.barrera = this.qw; this.listo = this.ahora + Math.round(seg * this.hz); this.relleno = relleno; } }
+  datos(b, seg = 0) {
     const s = this.disk ? this.disk.read(b) : null;
-    this.push(0xFF); this.push(0xFF); this.push(0xFE);
+    this.push(0xFF); this.push(0xFF); this.esperar(seg, 0xFF); this.push(0xFE);
     for (let i = 0; i < 512; i++) this.push(s ? s[i] : 0);
     this.push(0xAA); this.push(0x55); this.lecturas++;
   }
-  byte(v, cs) {
+  byte(v, cs, ciclo) {
+    if (ciclo !== undefined) this.ahora = ciclo;
     if (!cs || !this.disk) return 0xFF;
     if (this.modo === 'w' || this.modo === 'wm') {
       if (this.wbuf) {
@@ -58,7 +78,7 @@ class SD {
         if (++this.wn === 515) {
           this.disk.write(this.bloque, this.wbuf); this.escrituras++;
           this.wbuf = null; this.bloque++;
-          this.pushA([0x05, 0x00, 0x00, 0xFF]);
+          this.pushA([0x05, 0x00, 0x00]); this.esperar(this.t.escritura, 0x00); this.push(0xFF);
           if (this.modo === 'w') this.modo = null;
         }
         return 0xFF;
@@ -67,7 +87,7 @@ class SD {
       if (v === 0xFD && this.modo === 'wm') { this.modo = null; this.pushA([0xFF, 0x00, 0x00, 0xFF]); return 0xFF; }
     }
     let r = this.pop(); if (r < 0) r = 0xFF;
-    if (this.modo === 'rm' && this.vacia() && !this.cmd.length && v === 0xFF) { this.datos(this.bloque); this.bloque++; }
+    if (this.modo === 'rm' && this.vacia() && !this.cmd.length && v === 0xFF) { this.datos(this.bloque, this.t.bloque); this.bloque++; }
     if (this.cmd.length || (v & 0xC0) === 0x40) {
       this.cmd.push(v);
       if (this.cmd.length === 6) { this.orden(); this.cmd = []; }
@@ -105,8 +125,8 @@ class SD {
       // SCR (ACMD51): SD 3.0X, bus de 1 y 4 bits (el de la SanDisk de la consola probada)
       this.pushA([0, 0xFF, 0xFE, 0x02, 0x35, 0x80, 0x01, 0, 0, 0, 0, 0xAA, 0x55]);
     }
-    else if (c === 17) { this.push(0); this.datos(arg); }
-    else if (c === 18) { this.bloque = arg; this.push(0); this.datos(this.bloque); this.bloque++; this.modo = 'rm'; }
+    else if (c === 17) { this.push(0); this.datos(arg, this.t.acceso); }
+    else if (c === 18) { this.bloque = arg; this.push(0); this.datos(this.bloque, this.t.acceso); this.bloque++; this.modo = 'rm'; }
     else if (c === 12) { this.modo = null; this.pushA([0xFF, 0, 0xFF]); }
     else if (c === 24) { this.bloque = arg; this.modo = 'w'; this.push(0); }
     else if (c === 25) { this.bloque = arg; this.modo = 'wm'; this.push(0); }
@@ -173,7 +193,7 @@ class N8 {
   setModo(m) {
     this.modo = m;
     const r = m === 'dendy' ? 'dendy' : 'ntsc';
-    this.region = r; this.ppu.setRegion(r); this.apu.setClock(REGIONES[r].cpu);
+    this.region = r; this.ppu.setRegion(r); this.apu.setClock(REGIONES[r].cpu); if (this.sd) this.sdTiempos();
     this.fps = REGIONES[r].fps;
     this.aplicarExp();
   }
@@ -188,8 +208,11 @@ class N8 {
     if (b.length !== 0x4000) throw new Error('La BIOS debe medir 16 o 32 KiB');
     this.bios = new Uint8Array(b);
   }
-  montar(disk) { this.disk = disk; this.sd = new SD(disk); }
+  montar(disk) { this.disk = disk; this.sd = new SD(disk); this.sdTiempos(); }
   desmontar() { this.disk = null; this.sd = new SD(null); }
+  // tiempos de la microSD (1.18.5): 'instantanea', 'real' o 'lenta' (SD_TIEMPOS)
+  setSd(v) { this.sdVel = SD_TIEMPOS[v] ? v : 'real'; this.sdTiempos(); }
+  sdTiempos() { this.sd.t = SD_TIEMPOS[this.sdVel || 'real']; this.sd.hz = REGIONES[this.region || 'ntsc'].cpu; }
 
   // ------------------------------------------------------------------ encendido / reset
   quitarReal() { if (this.real) { this.real.destruir(); this.real = null; } }
@@ -205,7 +228,7 @@ class N8 {
     // EEPROM serie del Bandai (16/157/159): vive en la FPGA, sobrevive al RESET y se pierde al apagar
     this.eeprom = { main: new Uint8Array(256), x: new Uint8Array(128) }; this.eepVivo = false;
     this.configurando = false; this.mapper = null; this.mapperNum = 0xFF; this.sinMapper = null;
-    this.sd = new SD(this.disk);
+    this.sd = new SD(this.disk); this.sdTiempos();
     this.ppu.power(); this.apu.power(); this.cpu.irqLine = 0; this.cpu.nmiPrev = false;
     this.ppu.line = this.ppu.lines - 1; this.ppu.dot = this.desfase !== undefined ? this.desfase : 339;   // fase CPU/PPU al encender
     this.ppuCyc = this.cpu.cycles = 0; this.dots = 0;
@@ -404,6 +427,7 @@ class N8 {
       this.sync(this.cpu.cycles - 1); this.ppu.writeReg(a, v);
       // 112: el PPUCTRL del juego (la FPGA lo mira: sprites de 8x16 y la vuelta con la NMI)
       if ((a & 7) === 0 && this.mapper && this.mapper.__c5) { this.mj.ctrl = v; this.mj.mirar5(this.mapper); }
+      else if ((a & 7) === 1 && this.mapper && this.mapper.__c5) this.mj.mask = v;   // $5FFB: el PPUMASK del juego
       return;
     }
     if (a < 0x4020) {
@@ -435,7 +459,7 @@ class N8 {
   // ------------------------------------------------------------------ cartucho en modo OS / configuración
   biosOff() { return this.cpld[9] & 1; }
   cs() { return !(this.cpld[2] & 2); }
-  spi(v) { this.ultimoSpi = this.sd.byte(v, this.cs()); return this.ultimoSpi; }
+  spi(v) { this.ultimoSpi = this.sd.byte(v, this.cs(), this.cpu.cycles); return this.ultimoSpi; }
   readCart(a) {
     if (a >= 0x4400 && a <= 0x45FF) return this.ioRd(a);
     if (a >= 0x4800 && a < 0x5000) return this.prgrom[((this.fpga[128] << 11) | (a & 0x7FF)) & 0x7FFFF];
@@ -568,4 +592,4 @@ class N8 {
   }
 }
 
-module.exports = { N8, SD, REGIONES, esGT };
+module.exports = { SD_TIEMPOS, N8, SD, REGIONES, esGT };

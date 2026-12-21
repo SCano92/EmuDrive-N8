@@ -12,6 +12,12 @@ Compara EmuDrive con el Verilog del [OpenFirmware](https://github.com/LuiskAycar
   convertida (111.RBF) en una imagen de la SD: las vueltas al OS para cargar cada trozo tienen que ser las del
   simulador del OpenFirmware (`tools/multijuego/simular_mj.py` y `simular_cb.py`).
   `node verificar/multijuego.js --img SD.img --os OS.BIN --rom "Pocket" --juegos 0,1,7`
+- **Caché del 117.RBF** (`cache117.js`, aparte; 1.18.5): el OS de verdad con un MMC5 de más de 512 KiB (Mega Man 7)
+  en una imagen de la SD: va por el 117, cada hueco de la caché con los bytes de su página, ninguna ventana sin su
+  página, el juego corriendo, y cuántas paradas y cuánto duran con los tiempos de la microSD (`--sd real|lenta|instantanea`).
+  `node verificar/cache117.js --img SD.img --os OS.BIN --rom "Mega Man 7" --orig mm7.nes --sd real`
+  (la imagen, con clústeres de 32 KiB como una tarjeta de verdad: con clústeres pequeños el OS tarda más en seguir la
+  cadena de la ROM y las paradas salen el doble de largas).
 - **Cobertura**: los mappers que el OpenFirmware manda a algún RBF (`hdl/tools/gen_maprout.py`) y EmuDrive no tiene.
 
 No comprueba los tiempos finos entre la CPU y la PPU, solo la lógica.
