@@ -36,8 +36,9 @@ class BS5 extends Mapper {
 }
 
 // ------------------------------------------------------------------------------------------- 268 Coolboy / MINDKIDS
-// MMC3 con cuatro registros exteriores (X0-X3, en $6000-$7FFF por A1-A0 mientras no estén bloqueados: X3 D7 = 1 y D4 = 0)
-// y hasta 256 KiB de CHR-RAM. PRG-RAM en $6000 según $A001 y el submapper (con != 0 y sin batería, no hay).
+// MMC3 con cuatro registros exteriores (X0-X3, en $6000-$7FFF por A1-A0 mientras no estén bloqueados: X3 D7 = 1 y D4 = 0;
+// con el submapper 1, MINDKIDS, en $5000-$5FFF, sin $5FF0-$5FFF que es del OS) y hasta 256 KiB de CHR-RAM. PRG-RAM en
+// $6000 según $A001 y el submapper (con != 0 y sin batería, no hay).
 class Coolboy extends MMC3 {
   constructor(c) {
     super(c);
@@ -55,10 +56,11 @@ class Coolboy extends MMC3 {
     if (a >= 0x6000 && a < 0x8000) return this.hayRam() && ((this.a001 & 2) || this.sub !== 0) ? this.wram[a & 0x1FFF] : a >> 8;
     return super.read(a);
   }
+  exterior(a, v) { const x = this.x; if (!(x[3] & 0x80) || (x[3] & 0x10)) { x[a & 3] = v; this.upd(); } }
+  writeLow(a, v) { if (this.sub === 1 && a >= 0x5000 && a < 0x5FF0) this.exterior(a, v); }
   write(a, v) {
     if (a >= 0x6000 && a < 0x8000) {
-      const x = this.x;
-      if (!(x[3] & 0x80) || (x[3] & 0x10)) { x[a & 3] = v; this.upd(); }
+      if (this.sub !== 1) this.exterior(a, v);
       if (this.hayRam() && (this.a001 & 2) && (this.sub !== 0 || !(this.a001 & 1))) this.wram[a & 0x1FFF] = v;
       return;
     }
