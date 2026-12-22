@@ -25,7 +25,7 @@ const n8 = new N8();
 const disco = new Disco(copia);
 n8.montar(disco);
 n8.encender();
-n8.prgram.set(fs.readFileSync(osb), 0x14000);
+{ const o = fs.readFileSync(osb); n8.prgram.set(o, 0x20000 - o.length); }   // como la BIOS: acaba en 0x1FFFF
 n8.cpld[9] = 1;
 n8.cpu.reset();
 
