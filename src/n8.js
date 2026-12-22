@@ -579,7 +579,7 @@ class N8 {
       } else this.evento('real_sin_modelo', nsf ? `31 (NSF con ${nsf === 108 ? 'VRC7' : 'FDS'}: RBF ${nsf})` : m);
     }
     if (this.mj.es(m)) {                 // multijuego: el banco entero (prgSize = 32 MiB) y la vuelta al OS
-      this.mapper = this.mj.envolver(m === 256 ? this.ctx(MAX_PRG, 0x80000, false) : f(this.ctx(MAX_PRG, chrSize, chrRam)), m);
+      this.mapper = this.mj.envolver(m === 256 ? this.ctx(MAX_PRG, sub === 1 ? 0x2000 : 0x80000, sub === 1) : f(this.ctx(MAX_PRG, chrSize, chrRam)), m);
       this.aplicarExp();
       this.evento('juego', { mapper: m, nombre: `${NOMBRES[m]} (multijuego)` });
       return;

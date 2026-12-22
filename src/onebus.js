@@ -123,4 +123,23 @@ class JYCache extends JY {
     return super.read(a);
   }
 }
-module.exports = { OneBus, JYCache };
+
+// El mapper 53 (Supervision, los «Super 8-in-1») como en el 113.RBF (OpenFirmware 1.3.0.70, mapper_sv53.v): el menú fijo en
+// 0x20000 de la SRAM PRG y el juego elegido, entero, en 0x00000. El OS lo lanza como 256 con el submapper 1.
+const { Mapper } = require('./mappers');
+class SV53 extends Mapper {
+  constructor(c, mj, n8) { super(c); this.__ob = true; this.__fk = true; this.mj = mj; this.n8 = n8; this.r0 = this.r1 = 0; this.pp = [0, 0, 0, 0]; this.mirar(); }
+  falta() { const t = this.mj.tabla[0]; return !!(this.r0 & 16) && (!(t & 0x80) || (t & 15) !== (this.r0 & 15)); }
+  mirar() { this.mj.req = this.falta() ? this.r0 & 15 : -1; this.info = 0; this.mirror((this.r0 & 32) ? 'h' : 'v'); }
+  w20() { }
+  read(a) {
+    if (a < 0x6000) return a >> 8;
+    const g = this.r0 & 16;
+    return this.n8.prgrom[a < 0x8000 ? 0x1E000 | (a & 0x1FFF) : g ? ((a & 0x4000 ? 7 : this.r1) << 14) | (a & 0x3FFF) : 0x20000 | (a & 0x7FFF)];
+  }
+  write(a, v) {
+    if (a >= 0x8000) this.r1 = v & 7; else if (a >= 0x6000 && !(this.r0 & 16)) this.r0 = v & 0x3F; else return;
+    this.mirar();
+  }
+}
+module.exports = { OneBus, JYCache, SV53 };
