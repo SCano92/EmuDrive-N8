@@ -26,6 +26,8 @@
 // 115.RBF (1.19.0; mapper_fk23c_cache.v y n8_os_iface.v con c_ram, c_ram5 y c_gan, OpenFirmware 1.3.0.66): el 176 (FK23C)
 // de más de 512 KiB: páginas de 16 KiB en 32 huecos, hasta 16 MiB (bits 6-5 de la tabla = el bloque de 4 MiB de la página),
 // el lanzador en la RAM y el gancho de $5FF4. fk3Lee / fk3Esc siguen cada ciclo de bus de la CPU.
+// 118.RBF (1.19.0; OpenFirmware 1.3.0.67): el 256 (OneBus, src/onebus.js) con dos tablas (reg 148: 0 PRG, 1 CHR) y, encima
+// de lo del 115, los vectores: si falta su página se leen como $8000 y la parada vuelve a $5FF8 (JMP al mismo vector).
 'use strict';
 
 const TROZO = 0x80000;
@@ -38,6 +40,7 @@ class Multijuego {
     this.borrar();
     this.guardado = null;                      // el mapper 268 (o el MMC5) congelado mientras el OS carga un trozo
     this.c5 = false; this.tabla = new Uint8Array(256); this.cidx = 0; this.refs = new Uint8Array(16); this.ctrl = 0; this.mask = 0;
+    this.tablaC = new Uint8Array(256); this.lado = 0; this.jv = false; this.vb = 0;
     this.k = 1;                                // 1 = 112 (PRG en páginas de 16 KiB), 2 = 117 (de 8 KiB)
     this.eFalta = false; this.ePag = 0;        // ExRAM en modo 1: la página de un tile que no estaba (e_falta, e_pag)
     this.paradas = 0;                          // paradas de la caché (para verificar/ y el aviso)
@@ -51,14 +54,17 @@ class Multijuego {
 
   // reg 144 en el modo OS
   reg144(v) { this.rbf = true; this.trozo = v & 0x3F; this.pend = 0; }
-  es(m) { return this.rbf && (m === 228 || m === 268 || ((m === 5 || m === 176) && this.c5)); }
+  es(m) { return this.rbf && (m === 228 || m === 268 || ((m === 5 || m === 176 || m === 256) && this.c5)); }
   // 112: la tabla y los bits de uso (modo OS)
   reg145(v) { this.cidx = v; }
+  reg148(v) { this.lado = v & 1; }
   reg146(v) {
     this.c5 = true; this.rbf = true;
-    if (this.k !== 3 && this.cidx >= 64 && this.cidx < 128 && (v & 0x80)) this.k = 2;
+    if (this.lado) { this.tablaC[this.cidx] = v; this.cidx = (this.cidx + 1) & 255; if (this.guardado && this.guardado.__ob) this.guardado.mirar(); return; }
+    if (this.k < 3 && this.cidx >= 64 && this.cidx < 128 && (v & 0x80)) this.k = 2;
     if (this.eFalta && this.cidx === this.ePag && (v & 0x80)) this.eFalta = false;   // el OS la cargó
     this.tabla[this.cidx] = v; this.cidx = (this.cidx + 1) & 255;
+    if (this.guardado && this.guardado.__ob) this.guardado.mirar();
   }
   reg147() { this.refs.fill(0); if (this.guardado && this.guardado.__fk) this.mirarFk(this.guardado); if (this.guardado && this.guardado.__c5) this.mirar5(this.guardado); }
 
@@ -106,6 +112,7 @@ class Multijuego {
   fk3Lee(a) {
     const mp = this.n8.mapper; if (!mp || !mp.__fk) { this.jn = 0; this.jp = this.frm = this.fg = this.fsu = this.fvd = false; return -1; }
     const f = this.req >= 0; if (this.frm && !f && !this.fsu) this.frm = false;
+    if (mp.__ob && a >= 0x5FF8 && a <= 0x5FFB) return (a & 3) === 0 ? 0x6C : (a & 3) === 1 ? 0xF8 | this.vb : 0xFF;
     const rom = a >= 0x8000, urw = this.furw, uw = this.fuw; this.furw = this.fuw = false;
     if (a >= 0x5FF4 && a <= 0x5FF7) {
       if (a === 0x5FF4) {
@@ -127,11 +134,12 @@ class Multijuego {
     }
     const vd = this.fvd; this.fvd = false;
     if (rom && a >= 0xFFFA) {
+      if (mp.__ob) { if (!this.fkFalta(mp, a)) return -1; this.fvd = true; this.vb = a & 6; return (a & 1) ? 0x80 : 0x00; }
       if (this.frm && this.fkFalta(mp, a)) { this.fvd = this.fsu = true; return (a & 1) ? 0x80 : 0x00; }
       return -1;
     }
     if (rom && (this.frm ? ((uw && f) || vd || this.fkFalta(mp, a)) : f)) {
-      this.jn = 1; this.jp = false; this.ju = this.j0 = a; this.pedido = this.req & 0xFF; this.fkInfo(mp); return 0x6C;
+      this.jn = 1; this.jp = false; this.jv = !!mp.__ob && vd; this.ju = this.j0 = a; this.pedido = this.req & 0xFF; this.fkInfo(mp); return 0x6C;
     }
     if (!this.frm && urw && f && a < 0x2000) { this.frm = true; this.frpc = a; }
     return -1;
@@ -140,19 +148,25 @@ class Multijuego {
     if (!this.n8.mapper || !this.n8.mapper.__fk) return;
     if (this.frm && this.req < 0 && !this.fsu) this.frm = false;
     if (this.jn) { this.jn = 0; this.jp = false; if (this.frm) this.fsu = true; }
-    this.fg = this.fvd = false; this.furw = a >= 0x8000 || (a >= 0x5000 && a < 0x6000); this.fuw = !(a >= 0x100 && a < 0x200);
+    this.fg = this.fvd = false; this.furw = a >= 0x8000 || (this.n8.mapper.__ob ? (a >= 0x4100 && a < 0x4110) || (a >= 0x2010 && a < 0x2020) : a >= 0x5000 && a < 0x6000); this.fuw = !(a >= 0x100 && a < 0x200);
   }
-  fkInfo(mp) { this.wd = 0x80 | (((this.req >> 8) & 3) << 5) | mp.pmode; }
+  fkInfo(mp) { this.wd = mp.__ob ? mp.info : 0; if (!mp.__ob) this.wd = 0x80 | (((this.req >> 8) & 3) << 5) | mp.pmode; }
   fkVuelta(mp, gancho) {
     if (gancho) this.pet = 1;
+    else if (this.jv) { this.pc = 0x5FF8; this.pet = 1; }
     else if (this.fsu) { this.pc = this.frpc; this.pet = 1; }
     else { this.pc = (this.jn === 4 ? this.j0 + 1 : this.j0) & 0x7FFF; this.pet = 0; }
-    this.jn = 0; this.jp = this.frm = this.fg = this.fsu = this.fvd = false; this.pend = 1; this.paradas++; this.alOs(mp, 176);
+    this.jn = 0; this.jp = this.frm = this.fg = this.fsu = this.fvd = false; this.pend = 1; this.paradas++; this.jv = false; this.alOs(mp, mp.__ob ? 256 : 176);
   }
-  fkFalta(mp, a) { const pg = mp.pg11[(a >> 13) & 3] >> 1, t = this.tabla[pg & 255]; return !(t & 0x80) || ((t >> 5) & 3) !== (pg >> 8); }
+  fkFalta(mp, a) {
+    if (mp.__ob) { const p = mp.pp[(a >> 13) & 3], t = this.tabla[p & 255]; return !(t & 0x80) || ((t >> 5) & 3) !== (p >> 8); }
+    const pg = mp.pg11[(a >> 13) & 3] >> 1, t = this.tabla[pg & 255]; return !(t & 0x80) || ((t >> 5) & 3) !== (pg >> 8); }
 
   // ventana del modo OS ($5FF8-$5FFF); -1 = no es nuestra
   ventana(a) {
+    if (this.k === 4 && a >= 0x5FE8 && a < 0x5FF0) {                        // 118: lo que falta ahora
+      const g = this.guardado; return (a & 3) === 0 ? (this.req >= 0 ? 0x80 : 0) : (a & 3) === 1 ? this.req & 0xFF : g ? g.info : 0;
+    }
     if (this.c5 && a >= 0x5FE0 && a < 0x5FF0) return (a & 15) < (this.k === 2 ? 16 : 12) ? this.refs[a & 15] : 0;
     if (!this.rbf || a < 0x5FF8 || a > 0x5FFF) return -1;
     const pc = this.pc;
@@ -172,6 +186,7 @@ class Multijuego {
   // hay que usar: el 268 guardado si vuelve de una carga.
   envolver(mp, m) {
     if (m === 5) return this.envolver5(mp);
+    if (m === 256) return this.envolverOb(mp);
     if (m === 176) return this.envolverFk(mp);
     if (m === 268) {
       if (this.guardado) { mp = this.guardado; if (mp.irqOn) this.n8.irqMapper(true); }   // la IRQ vuelve a verse
@@ -214,7 +229,7 @@ class Multijuego {
   // vuelta al modo OS (vs_ret): mapper $FF, reg 141 y filas a cero
   alOs(mp, m) {
     const n8 = this.n8;
-    this.guardado = (m === 268 || m === 5 || m === 176) ? mp : null;
+    this.guardado = (m === 268 || m === 5 || m === 176 || m === 256) ? mp : null;
     n8.mapper = null; n8.mapperNum = 0xFF; n8.fpga[131] = 0xFF; n8.fpga[141] = 0; n8.fpga[142] = n8.fpga[143] = 0xFF;
     n8.irqMapper(false);
     n8.aplicarExp();
@@ -347,7 +362,16 @@ Multijuego.prototype.envolverFk = function (mp) {
   this.mirarFk(mp);
   return mp;
 };
+// 118: el OneBus (el c de mp, del que solo vale su contexto)
+Multijuego.prototype.envolverOb = function (c) {
+  let mp = this.guardado;
+  if (mp) { if (mp.irqOn) this.n8.irqMapper(true); } else mp = new (require('./onebus').OneBus)(c, this, this.n8);
+  this.guardado = null; this.ext = false; this.k = 4; this.jn = 0; this.jp = this.frm = this.fg = this.furw = this.fuw = this.fsu = this.fvd = false;
+  mp.mirar();
+  return mp;
+};
 Multijuego.prototype.mirarFk = function (mp) {
+  if (mp.__ob) { mp.mirar(); return; }
   let req = -1;
   for (let w = 0; w < 4; w++) {
     const pg = mp.pg11[w] >> 1, t = this.tabla[pg & 255];

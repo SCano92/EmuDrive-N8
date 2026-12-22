@@ -398,13 +398,13 @@ class N8 {
   read(a) {
     if (this.real) return this.enCiclo ? this.leerAnidado(a) : this.cicloReal(a, true, 0);
     if (this.mj.k === 2) { const v = this.mj.busLee(a); if (v >= 0) return v; }   // la parada del 117.RBF
-    if (this.mj.k === 3) { const v = this.mj.fk3Lee(a); if (v >= 0) return v; }    // la del 115.RBF
+    if (this.mj.k >= 3) { const v = this.mj.fk3Lee(a); if (v >= 0) return v; }    // la del 115.RBF y la del 118.RBF
     return this.read0(a);
   }
   write(a, v) {
     if (this.real) { if (this.enCiclo) { if (a < 0x4020) this.write0(a, v); return; } this.cicloReal(a, false, v); return; }
     if (this.mj.k === 2) this.mj.busEsc(a);
-    if (this.mj.k === 3) this.mj.fk3Esc(a);
+    if (this.mj.k >= 3) this.mj.fk3Esc(a);
     this.write0(a, v);
   }
   read0(a) {
@@ -429,6 +429,7 @@ class N8 {
     if (a < 0x2000) { this.ram[a & 0x7FF] = v; return; }
     if (a < 0x4000) {
       this.sync(this.cpu.cycles - 1); this.ppu.writeReg(a, v);
+      if (a >= 0x2010 && a < 0x2020 && this.mapper && this.mapper.__ob) this.mapper.w20(a & 15, v);   // 256 (OneBus)
       // 112: el PPUCTRL del juego (la FPGA lo mira: sprites de 8x16 y la vuelta con la NMI)
       if ((a & 7) < 2 && this.mapper && this.mapper.__fk && !this.mj.frm) { if (a & 1) this.mj.mask = v; else this.mj.ctrl = v; }
       if ((a & 7) === 0 && this.mapper && this.mapper.__c5) { this.mj.ctrl = v; this.mj.mirar5(this.mapper); }
@@ -542,6 +543,7 @@ class N8 {
         else if (this.sel === 145) this.mj.reg145(v);
         else if (this.sel === 146) this.mj.reg146(v);
         else if (this.sel === 147) this.mj.reg147();
+        else if (this.sel === 148) this.mj.reg148(v);
         if (this.sel === 137) { this.expVol = (v & 15) / 4; this.apu.expGain = this.expVol; }
       }
     } else if (p === 2) {
@@ -577,7 +579,7 @@ class N8 {
       } else this.evento('real_sin_modelo', nsf ? `31 (NSF con ${nsf === 108 ? 'VRC7' : 'FDS'}: RBF ${nsf})` : m);
     }
     if (this.mj.es(m)) {                 // multijuego: el banco entero (prgSize = 32 MiB) y la vuelta al OS
-      this.mapper = this.mj.envolver(f(this.ctx(MAX_PRG, chrSize, chrRam)), m);
+      this.mapper = this.mj.envolver(m === 256 ? this.ctx(MAX_PRG, 0x80000, false) : f(this.ctx(MAX_PRG, chrSize, chrRam)), m);
       this.aplicarExp();
       this.evento('juego', { mapper: m, nombre: `${NOMBRES[m]} (multijuego)` });
       return;
