@@ -498,4 +498,4 @@ const N3 = {
   35: 'J.Y. Company (35)', 91: 'mapper 91', 117: 'Future Media (117)', 222: 'mapper 222', 59: 'BMC-T3H53 (59)', 83: 'Cony/Yoko (83)',
   253: 'Waixing (253)', 116: 'SOMARI-P (116)', 220: 'MMC3 (220)',
 };
-module.exports = { F3, N3 };
+module.exports = { F3, N3, JY };

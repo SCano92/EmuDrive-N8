@@ -27,6 +27,7 @@
 // de más de 512 KiB: páginas de 16 KiB en 32 huecos, hasta 16 MiB (bits 6-5 de la tabla = el bloque de 4 MiB de la página),
 // el lanzador en la RAM y el gancho de $5FF4. fk3Lee / fk3Esc siguen cada ciclo de bus de la CPU.
 // 118.RBF (1.19.0; OpenFirmware 1.3.0.67): el 256 (OneBus, src/onebus.js) con dos tablas (reg 148: 0 PRG, 1 CHR) y, encima
+// (1.3.0.68: el 119.RBF, el 90 grande, va igual; se distingue por el reg 133, que en el OneBus dice CHR-RAM)
 // de lo del 115, los vectores: si falta su página se leen como $8000 y la parada vuelve a $5FF8 (JMP al mismo vector).
 'use strict';
 
@@ -159,7 +160,7 @@ class Multijuego {
     this.jn = 0; this.jp = this.frm = this.fg = this.fsu = this.fvd = false; this.pend = 1; this.paradas++; this.jv = false; this.alOs(mp, mp.__ob ? 256 : 176);
   }
   fkFalta(mp, a) {
-    if (mp.__ob) { const p = mp.pp[(a >> 13) & 3], t = this.tabla[p & 255]; return !(t & 0x80) || ((t >> 5) & 3) !== (p >> 8); }
+    if (mp.__ob) return mp.falta(mp.pp[(a >> 13) & 3]);
     const pg = mp.pg11[(a >> 13) & 3] >> 1, t = this.tabla[pg & 255]; return !(t & 0x80) || ((t >> 5) & 3) !== (pg >> 8); }
 
   // ventana del modo OS ($5FF8-$5FFF); -1 = no es nuestra
@@ -365,7 +366,7 @@ Multijuego.prototype.envolverFk = function (mp) {
 // 118: el OneBus (el c de mp, del que solo vale su contexto)
 Multijuego.prototype.envolverOb = function (c) {
   let mp = this.guardado;
-  if (mp) { if (mp.irqOn) this.n8.irqMapper(true); } else mp = new (require('./onebus').OneBus)(c, this, this.n8);
+  if (mp) { if (mp.irqOn) this.n8.irqMapper(true); } else { const X = require('./onebus'); mp = new (this.n8.fpga[133] & 0x80 ? X.OneBus : X.JYCache)(c, this, this.n8); }   // 119.RBF: el 90, con CHR-ROM
   this.guardado = null; this.ext = false; this.k = 4; this.jn = 0; this.jp = this.frm = this.fg = this.furw = this.fuw = this.fsu = this.fvd = false;
   mp.mirar();
   return mp;

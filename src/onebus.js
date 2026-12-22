@@ -50,6 +50,7 @@ class OneBus extends MMC3 {
     }
     this.bancos();
   }
+  falta(p) { const t = this.mj.tabla[p & 255]; return !(t & 0x80) || ((t >> 5) & 3) !== (p >> 8); }
   w20(r, d) { this.r20[r] = d; this.bancos(); }
   chrWrite() { }                                                // ROM
   read(a) { return a >= 0x8000 ? this.n8.prgrom[this.prgOff[(a >> 13) & 3] | (a & 0x1FFF)] : super.read(a); }
@@ -72,4 +73,54 @@ class OneBus extends MMC3 {
     }
   }
 }
-module.exports = { OneBus };
+
+// El mapper 90 (J.Y. Company) de hasta 2 + 2 MiB como el 119.RBF (OpenFirmware 1.3.0.68, mapper_jy_cache.v): el OS lo lanza
+// como 256. Cada página de 8 KiB va al hueco de sus 6 bits bajos; la tabla (64 + 64) guarda sus bits 7-6.
+const { JY } = require('./mappers_f3');
+class JYCache extends JY {
+  constructor(c, mj, n8) {
+    super(c, 90); this.__ob = true; this.__fk = true; this.mj = mj; this.n8 = n8; this.chr = n8.chr; this.pp = new Uint8Array(5); this.cb8 = new Uint16Array(8);
+    this.listo = true; this.upd();
+  }
+  bancoChr(s) {
+    const md = (this.mode >> 3) & 3, a12 = s >> 2; let i = md === 0 ? 0 : md === 1 ? a12 * 4 : md === 2 ? s & 6 : s;
+    if (md >= 2 && (this.outer & 0x80) && (i & 6) === 2) i -= 2;
+    const r = this.cb[i], b = (md === 0 ? (r << 3) | s : md === 1 ? (r << 2) | (s & 3) : md === 2 ? (r << 1) | (s & 1) : r) & 0x1FF;
+    return (((this.outer >> 3) & 3) << 9) | (((this.outer & 0x20) ? b >> 8 : this.outer & 1) << 8) | (b & 0xFF);
+  }
+  upd() {
+    if (!this.listo) return;
+    const md = this.mode & 3, p = Array.from(this.pb, x => md === 3 ? this.inv(x) : x), m2 = this.mode & 4, ou = ((this.outer >> 1) & 3) << 6;
+    for (let w = 0; w < 4; w++) {
+      const q = md === 0 ? ((m2 ? p[3] << 2 : 0x3C) & 0x3C) | w : md === 1 ? (((w & 2) ? (m2 ? p[3] << 1 : 0x3E) : p[1] << 1) & 0x3E) | (w & 1) : w === 3 ? (m2 ? p[3] : 0x3F) : p[w];
+      this.pp[w] = ou | (q & 0x3F);
+    }
+    this.pp[4] = ou | ((md === 0 ? (p[3] << 2) | 3 : md === 1 ? (p[3] << 1) | 1 : p[3]) & 0x3F);
+    for (let s = 0; s < 8; s++) this.cb8[s] = this.bancoChr(s);
+    this.ext = false;
+    if (this.mirr & 2) this.mirror((this.mirr & 1) ? '1' : '0'); else this.mirror((this.mirr & 1) ? 'h' : 'v');
+    this.mirar();
+  }
+  falta(p) { return !(this.mj.tabla[p & 63] & 0x80) || (this.mj.tabla[p & 63] & 3) !== p >> 6; }
+  mirar() {
+    if (!this.listo) return;
+    const mj = this.mj, g = (this.mode & 0x18) === 0x18; let req = -1, info = 0;
+    for (let i = 0; i < 5; i++) {
+      const p = this.pp[i]; if (i < 4) this.prgOff[i] = (p & 63) << 13; else this.b6 = p & 63;
+      if (req < 0 && (i < 4 || (this.mode & 0x80)) && this.falta(p)) { req = p; info = g ? 16 : 4; }
+    }
+    for (let i = 0; i < 8; i++) {
+      const p = this.cb8[i] >> 3, t = mj.tablaC[p & 63]; this.chrOff[i] = ((p & 63) << 13) | ((this.cb8[i] & 7) << 10);
+      if (req < 0 && (!(t & 0x80) || (t & 3) !== p >> 6)) { req = p; info = 0x80 | (g ? 16 : 2); }
+    }
+    mj.req = req; this.info = info;
+  }
+  w20() { }
+  chrWrite() { }
+  read(a) {
+    if (a >= 0x8000) return this.n8.prgrom[this.prgOff[(a >> 13) & 3] | (a & 0x1FFF)];
+    if (a >= 0x6000 && (this.mode & 0x80)) return this.n8.prgrom[(this.b6 << 13) | (a & 0x1FFF)];
+    return super.read(a);
+  }
+}
+module.exports = { OneBus, JYCache };
