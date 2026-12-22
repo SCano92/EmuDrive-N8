@@ -142,4 +142,93 @@ class SV53 extends Mapper {
     this.mirar();
   }
 }
-module.exports = { OneBus, JYCache, SV53 };
+
+// Los multijuegos del 121.RBF (OpenFirmware 1.3.0.71, mapper_varios_cache.v): la placa, en el submapper: 2 = 45, 3 = 126,
+// 4 = 215, 5 = 215 A, 6 = 46, 7 = 104, 8 = 289. Las cachés, como en el 119 (hueco = 6 bits bajos de la página de 8 KiB).
+const RP = [[0, 1, 2, 3, 4, 5, 6, 7], [0, 2, 6, 1, 7, 3, 4, 5], [0, 5, 4, 1, 7, 2, 6, 3], [0, 6, 3, 7, 5, 2, 4, 1], [0, 2, 5, 3, 6, 1, 7, 4]];
+const AP = [[0, 1, 2, 3, 4, 5, 6, 7], [3, 2, 0, 4, 1, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 7], [5, 0, 1, 2, 3, 7, 6, 4], [3, 1, 0, 5, 2, 4, 6, 7]];
+class Varios extends MMC3 {
+  constructor(c, mj, n8) {
+    super(c); this.__ob = true; this.__fk = true; this.mj = mj; this.n8 = n8; this.pl = n8.subNum; this.e = new Uint8Array(4); this.k = 0;
+    if (this.pl === 2) this.e[2] = 15; if (this.pl === 4 || this.pl === 5) this.e[1] = 3;
+    this.pp = new Uint8Array(4); this.cb = new Uint16Array(8); this.ram = this.pl >= 7; this.listo = true; this.esp = 0; this.upd();
+  }
+  falta(p) { const t = this.mj.tabla[p & 63]; return !(t & 0x80) || (t & 3) !== p >> 6; }
+  upd() {
+    if (!this.listo) return;
+    const e = this.e, R = this.R, pl = this.pl, m = [R[6], R[7], 0xFE, 0xFF], P = this.pp;
+    if (this.sel & 0x40) { const t = m[0]; m[0] = m[2]; m[2] = t; }
+    const cc = [R[0] & 0xFE, R[0] | 1, R[1] & 0xFE, R[1] | 1, R[2], R[3], R[4], R[5]], x = (this.sel & 0x80) ? 4 : 0;
+    const x1 = e[1], A = pl === 5, q = pl === 8 ? e[1] | ((e[0] & 4) ? 0 : e[2] & 7) : 0;
+    const o6 = ((e[0] & 0x10) << 3) | ((e[0] & 6) << 4) | ((e[0] & 1 & (e[0] >> 6)) << 4), m6 = (e[0] & 0x40) ? 15 : 31, b6 = (R[6] & m6) | o6;
+    const b16 = (A ? (x1 & 8) << 3 : 0) | ((x1 & 3) << 4) | ((e[0] & 0x40) ? (x1 & 0x10) >> 1 : e[0] & 8) | (e[0] & 7);
+    for (let i = 0; i < 4; i++) {
+      let p = 0;
+      if (pl === 2) p = (m[i] & (~e[3] & 0x3F)) | e[1];
+      else if (pl === 3) p = !(e[3] & 3) ? (m[i] & m6) | o6 : (e[3] & 3) === 3 ? (b6 & ~3) | i : (b6 & ~1) | (i & 1);
+      else if (pl === 4 || A) p = (e[0] & 0x80) ? ((e[0] & 0x20) ? (b16 >> 1 << 2) | i : (b16 << 1) | (i & 1)) : (A ? (x1 & 8) << 4 : 0) | ((x1 & 3) << 5) | ((e[0] & 0x40) ? (x1 & 0x10) | (m[i] & 15) : m[i] & 31);
+      else if (pl === 6) p = ((e[0] & 15) << 3) | ((e[1] & 1) << 2) | i;
+      else if (pl === 7) p = ((e[0] & 0x70) << 1) | ((i & 2) ? 0x1E : (e[0] & 15) << 1) | (i & 1);
+      else p = !(e[0] & 3) ? (q << 1) | (i & 1) : (e[0] & 3) === 1 ? (q >> 1 << 2) | i : (((i & 2) ? e[1] | 7 : q) << 1) | (i & 1);
+      P[i] = p & 255;
+    }
+    for (let i = 0; i < 8; i++) {
+      let b = i; const c = cc[i ^ x];
+      if (pl === 2) b = (c & (0xFF >> (15 - (e[2] & 15)))) | e[0] | ((e[2] & 0x70) << 4);
+      else if (pl === 3) { const o = ((e[0] & 0x10) << 5) | ((e[0] & 0x20) << 3) | (((e[0] & 0x80) ? e[0] & 8 : (e[2] & 0x80) >> 4) << 4); b = o | ((e[3] & 0x10) ? ((e[2] & 15) << 3) | i : c & ((e[0] & 0x80) ? 0x7F : 0xFF)); }
+      else if (pl === 4 || A) b = (A ? (x1 & 14) << 7 : (x1 & 12) << 6) | ((e[0] & 0x40) ? (c & 0x7F) | ((x1 & 0x20) << 2) : c);
+      else if (pl === 6) b = ((e[0] & 0xF0) << 2) | ((e[1] & 0x70) >> 1) | i;
+      this.cb[i] = b & 0x7FF;
+    }
+    this.mirror((pl === 8 ? e[0] & 8 : pl === 6 || pl === 7 ? !(this.c.cfg & 1) : this.esp) ? 'h' : 'v');
+    this.mirar();
+  }
+  tam() {
+    const e = this.e, pl = this.pl; let p = 2, c = 2;
+    if (pl === 2) {
+      if (this.k === 0 && (e[0] || e[1] || e[2] !== 15 || e[3])) { p = !(e[3] & 32) ? 6 : !(e[3] & 16) ? 5 : !(e[3] & 8) ? 4 : !(e[3] & 4) ? 3 : 2; c = Math.max(0, (e[2] & 15) - 10); }
+    } else if (pl === 3) { if (e[0] || e[3]) { p = (e[3] & 3) ? 2 : (e[0] & 0x40) ? 4 : 5; c = (e[3] & 16) ? 2 : (e[0] & 0x80) ? 4 : 5; } }
+    else if (pl === 4 || pl === 5) p = c = (e[0] & 0x80) ? 2 : (e[0] & 0x40) ? 4 : 5;
+    else if (pl === 6) p = c = 3; else p = pl === 7 ? 5 : 4;
+    return [p, c];
+  }
+  mirar() {
+    if (!this.listo) return;
+    const mj = this.mj, [tp, tc] = this.tam(); let req = -1, info = 0;
+    for (let i = 0; i < 4; i++) { const p = this.pp[i]; this.prgOff[i] = (p & 63) << 13; if (req < 0 && this.falta(p)) { req = p; info = tp; } }
+    for (let i = 0; i < 8; i++) {
+      const p = this.cb[i] >> 3, t = mj.tablaC[p & 63]; this.chrOff[i] = this.ram ? i << 10 : ((p & 63) << 13) | ((this.cb[i] & 7) << 10);
+      if (!this.ram && req < 0 && (!(t & 0x80) || (t & 3) !== p >> 6)) { req = p; info = 0x80 | tc; }
+    }
+    mj.req = req; this.info = info;
+  }
+  w20() { }
+  chrRead(a) { return this.n8.chr[this.chrOff[a >> 10] | (a & 0x3FF)]; }
+  chrWrite(a, v) { if (this.ram) this.n8.chr[a & 0x1FFF] = v; }
+  read(a) {
+    if (a >= 0x8000) return this.n8.prgrom[this.prgOff[(a >> 13) & 3] | (a & 0x1FFF)];
+    if (a >= 0x6000 && ((this.pl === 2 && (this.e[3] & 0x40)) || this.pl === 4 || this.pl === 5)) return this.wram[a & 0x1FFF];
+    return a >> 8;
+  }
+  write(a, v) {
+    const e = this.e, pl = this.pl, b215 = pl === 4 || pl === 5;
+    if (a < 0x8000) {
+      if (a >= 0x6000) {
+        if (pl === 2) { if (e[3] & 0x40) this.wram[a & 0x1FFF] = v; else { e[this.k] = v; this.k = (this.k + 1) & 3; } }
+        else if (pl === 3) { const n = a & 3; if (n === 1 || n === 2 || !(e[3] & 0x80)) e[n] = v; }
+        else if (b215) this.wram[a & 0x1FFF] = v;
+        else if (pl === 6) e[0] = v;
+        else if (pl === 8 && !(a & 0x1FFE)) e[a & 1] = v;
+      } else if (a >= 0x5000 && b215) { const n = a & 7; if (n === 0) e[0] = v; else if (n === 1) e[1] = v; else if (n === 7) e[2] = v; }
+    } else if (pl === 6) e[1] = v;
+    else if (pl === 8) e[2] = v;
+    else if (pl === 7) { if (a & 0x4000) e[0] = (e[0] & 0x70) | (v & 15); else if (!(a & 0x2000) && (v & 8)) e[0] = (e[0] & 15) | ((v & 7) << 4); }
+    else {
+      let q = ((a >> 12) & 6) | (a & 1);
+      if (b215) { const t = e[2] & 7; if (t < 5) { q = AP[t][q]; if (q === 0) v = (v & 0xC0) | RP[t][v & 7]; } }
+      if (q === 2) this.esp = v & 1; else if (q !== 3) this.writeReg(0x8000 | ((q & 6) << 12) | (q & 1), v);
+    }
+    this.upd();
+  }
+}
+module.exports = { OneBus, JYCache, SV53, Varios };

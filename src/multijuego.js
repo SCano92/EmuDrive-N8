@@ -366,7 +366,7 @@ Multijuego.prototype.envolverFk = function (mp) {
 // 118: el OneBus (el c de mp, del que solo vale su contexto)
 Multijuego.prototype.envolverOb = function (c) {
   let mp = this.guardado;
-  if (mp) { if (mp.irqOn) this.n8.irqMapper(true); } else { const X = require('./onebus'); mp = new (this.n8.subNum === 1 ? X.SV53 : this.n8.fpga[133] & 0x80 ? X.OneBus : X.JYCache)(c, this, this.n8); }   // 119.RBF: el 90, con CHR-ROM
+  if (mp) { if (mp.irqOn) this.n8.irqMapper(true); } else { const X = require('./onebus'); mp = new (this.n8.subNum === 1 ? X.SV53 : this.n8.subNum >= 2 ? X.Varios : this.n8.fpga[133] & 0x80 ? X.OneBus : X.JYCache)(c, this, this.n8); }   // 119.RBF: el 90, con CHR-ROM
   this.guardado = null; this.ext = false; this.k = 4; this.jn = 0; this.jp = this.frm = this.fg = this.furw = this.fuw = this.fsu = this.fvd = false;
   mp.mirar();
   return mp;
