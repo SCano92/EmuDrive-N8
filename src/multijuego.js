@@ -113,7 +113,7 @@ class Multijuego {
   fk3Lee(a) {
     const mp = this.n8.mapper; if (!mp || !mp.__fk) { this.jn = 0; this.jp = this.frm = this.fg = this.fsu = this.fvd = false; return -1; }
     const f = this.req >= 0; if (this.frm && !f && !this.fsu) this.frm = false;
-    if (mp.__ob && a >= 0x5FF8 && a <= 0x5FFB) return (a & 3) === 0 ? 0x6C : (a & 3) === 1 ? 0xF8 | this.vb : 0xFF;
+    if (a >= 0x5FF8 && a <= 0x5FFB) return (a & 3) === 0 ? 0x6C : (a & 3) === 1 ? 0xF8 | this.vb : 0xFF;
     const rom = a >= 0x8000, urw = this.furw, uw = this.fuw; this.furw = this.fuw = false;
     if (a >= 0x5FF4 && a <= 0x5FF7) {
       if (a === 0x5FF4) {
@@ -135,12 +135,11 @@ class Multijuego {
     }
     const vd = this.fvd; this.fvd = false;
     if (rom && a >= 0xFFFA) {
-      if (mp.__ob) { if (!this.fkFalta(mp, a)) return -1; this.fvd = true; this.vb = a & 6; return (a & 1) ? 0x80 : 0x00; }
-      if (this.frm && this.fkFalta(mp, a)) { this.fvd = this.fsu = true; return (a & 1) ? 0x80 : 0x00; }
-      return -1;
+      if (!this.fkFalta(mp, a)) return -1;                                  // (el 115, desde la 1.3.0.69, como el 118)
+      this.fvd = true; this.vb = a & 6; return (a & 1) ? 0x80 : 0x00;
     }
     if (rom && (this.frm ? ((uw && f) || vd || this.fkFalta(mp, a)) : f)) {
-      this.jn = 1; this.jp = false; this.jv = !!mp.__ob && vd; this.ju = this.j0 = a; this.pedido = this.req & 0xFF; this.fkInfo(mp); return 0x6C;
+      this.jn = 1; this.jp = false; this.jv = vd; this.ju = this.j0 = a; this.pedido = this.req & 0xFF; this.fkInfo(mp); return 0x6C;
     }
     if (!this.frm && urw && f && a < 0x2000) { this.frm = true; this.frpc = a; }
     return -1;
@@ -333,7 +332,8 @@ Multijuego.prototype.envolverFk = function (mp) {
   this.guardado = null; this.ext = false; this.k = 3; this.jn = 0; this.jp = this.frm = this.fg = this.furw = this.fuw = this.fsu = this.fvd = false;
   if (!mp.__fk) {
     mp.__fk = true;
-    mp.c.chrRam = true;                        // el 115 solo lleva juegos de CHR-RAM (cfg[7] en el RTL)
+    mp.c.chrRam = (this.n8.fpga[133] & 0x80) !== 0;   // con CHR-ROM (1.3.0.69), además 8 KiB de RAM que enciende el juego
+    if (!mp.c.chrRam) mp.c.cfg |= 2;
     const self = this, n8 = this.n8, leer0 = mp.read.bind(mp), upd0 = mp.upd.bind(mp), esc0 = mp.write.bind(mp), sub3 = n8.subNum === 3;
     mp.msb = 0; mp.pg11 = [0, 1, sub3 ? 0xFE : 0x3E, sub3 ? 0xFF : 0x3F];
     mp.upd = function () {
