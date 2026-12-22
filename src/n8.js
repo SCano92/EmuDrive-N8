@@ -398,11 +398,13 @@ class N8 {
   read(a) {
     if (this.real) return this.enCiclo ? this.leerAnidado(a) : this.cicloReal(a, true, 0);
     if (this.mj.k === 2) { const v = this.mj.busLee(a); if (v >= 0) return v; }   // la parada del 117.RBF
+    if (this.mj.k === 3) { const v = this.mj.fk3Lee(a); if (v >= 0) return v; }    // la del 115.RBF
     return this.read0(a);
   }
   write(a, v) {
     if (this.real) { if (this.enCiclo) { if (a < 0x4020) this.write0(a, v); return; } this.cicloReal(a, false, v); return; }
     if (this.mj.k === 2) this.mj.busEsc(a);
+    if (this.mj.k === 3) this.mj.fk3Esc(a);
     this.write0(a, v);
   }
   read0(a) {
@@ -428,6 +430,7 @@ class N8 {
     if (a < 0x4000) {
       this.sync(this.cpu.cycles - 1); this.ppu.writeReg(a, v);
       // 112: el PPUCTRL del juego (la FPGA lo mira: sprites de 8x16 y la vuelta con la NMI)
+      if ((a & 7) < 2 && this.mapper && this.mapper.__fk && !this.mj.frm) { if (a & 1) this.mj.mask = v; else this.mj.ctrl = v; }
       if ((a & 7) === 0 && this.mapper && this.mapper.__c5) { this.mj.ctrl = v; this.mj.mirar5(this.mapper); }
       else if ((a & 7) === 1 && this.mapper && this.mapper.__c5) this.mj.mask = v;   // $5FFB: el PPUMASK del juego
       return;

@@ -23,6 +23,9 @@
 // tabla; si no está, basura y una parada con esa página (se borra cuando el OS la carga); si está, su bit de uso.
 // EmuDrive no sabe qué RBF cargó el OS (no ejecuta los .RBF): el multijuego se activa cuando el OS escribe el reg 144 en
 // un RBF recién cargado (solo lo hace el lanzador del multijuego) y se apaga con la siguiente carga de un RBF.
+// 115.RBF (1.19.0; mapper_fk23c_cache.v y n8_os_iface.v con c_ram, c_ram5 y c_gan, OpenFirmware 1.3.0.66): el 176 (FK23C)
+// de más de 512 KiB: páginas de 16 KiB en 32 huecos, hasta 16 MiB (bits 6-5 de la tabla = el bloque de 4 MiB de la página),
+// el lanzador en la RAM y el gancho de $5FF4. fk3Lee / fk3Esc siguen cada ciclo de bus de la CPU.
 'use strict';
 
 const TROZO = 0x80000;
@@ -48,16 +51,16 @@ class Multijuego {
 
   // reg 144 en el modo OS
   reg144(v) { this.rbf = true; this.trozo = v & 0x3F; this.pend = 0; }
-  es(m) { return this.rbf && (m === 228 || m === 268 || (m === 5 && this.c5)); }
+  es(m) { return this.rbf && (m === 228 || m === 268 || ((m === 5 || m === 176) && this.c5)); }
   // 112: la tabla y los bits de uso (modo OS)
   reg145(v) { this.cidx = v; }
   reg146(v) {
     this.c5 = true; this.rbf = true;
-    if (this.cidx >= 64 && this.cidx < 128 && (v & 0x80)) this.k = 2;
+    if (this.k !== 3 && this.cidx >= 64 && this.cidx < 128 && (v & 0x80)) this.k = 2;
     if (this.eFalta && this.cidx === this.ePag && (v & 0x80)) this.eFalta = false;   // el OS la cargó
     this.tabla[this.cidx] = v; this.cidx = (this.cidx + 1) & 255;
   }
-  reg147() { this.refs.fill(0); if (this.guardado && this.guardado.__c5) this.mirar5(this.guardado); }
+  reg147() { this.refs.fill(0); if (this.guardado && this.guardado.__fk) this.mirarFk(this.guardado); if (this.guardado && this.guardado.__c5) this.mirar5(this.guardado); }
 
   // 117.RBF desde la 1.3.0.63 (n8_os_iface.v, c_op): cada ciclo de bus de la CPU pasa por aquí. La parada solo empieza en
   // un opcode seguro (tras una escritura que no es de la pila, tras un vector o la primera lectura al volver del OS), en
@@ -99,6 +102,55 @@ class Multijuego {
     if (this.kn === 1) this.kn = 0;                                         // era el relleno de una interrupción
   }
 
+  // 115.RBF: un ciclo de lectura de la CPU en el modo juego. -1 = la FPGA no conduce (o la ROM, por el mapper)
+  fk3Lee(a) {
+    const mp = this.n8.mapper; if (!mp || !mp.__fk) { this.jn = 0; this.jp = this.frm = this.fg = this.fsu = this.fvd = false; return -1; }
+    const f = this.req >= 0; if (this.frm && !f && !this.fsu) this.frm = false;
+    const rom = a >= 0x8000, urw = this.furw, uw = this.fuw; this.furw = this.fuw = false;
+    if (a >= 0x5FF4 && a <= 0x5FF7) {
+      if (a === 0x5FF4) {
+        this.fg = f; if (!f) return 0xAD;
+        this.pc = 0x5FF4; this.pedido = this.req & 0xFF; this.fkInfo(mp); return 0x6C;
+      }
+      if (a === 0x5FF5) return this.fg ? 0xFC : 0x02;
+      if (a === 0x5FF6) { if (!this.fg) return 0x20; this.jn = 0; this.fkVuelta(mp, true); return 0xFF; }
+      return 0x60;
+    }
+    this.fg = false;
+    // la parada: $6C en la primera lectura y en cada una de las siguientes (hasta cuatro), y el puntero en $6C6C
+    if (this.jn) {
+      if (this.jp) { if (a === 0x6C6D) { this.fkVuelta(mp); return 0x80; } }
+      else if (this.jn < 4 && a === this.ju + 1) { this.jn++; this.ju = a; return 0x6C; }
+      else if (this.jn >= 3 && a === 0x6C6C) { this.jp = true; return 0x00; }
+      this.jn = 0; this.jp = false; if (this.frm) this.fsu = true;           // era un dato
+      this.fvd = false; return -1;
+    }
+    const vd = this.fvd; this.fvd = false;
+    if (rom && a >= 0xFFFA) {
+      if (this.frm && this.fkFalta(mp, a)) { this.fvd = this.fsu = true; return (a & 1) ? 0x80 : 0x00; }
+      return -1;
+    }
+    if (rom && (this.frm ? ((uw && f) || vd || this.fkFalta(mp, a)) : f)) {
+      this.jn = 1; this.jp = false; this.ju = this.j0 = a; this.pedido = this.req & 0xFF; this.fkInfo(mp); return 0x6C;
+    }
+    if (!this.frm && urw && f && a < 0x2000) { this.frm = true; this.frpc = a; }
+    return -1;
+  }
+  fk3Esc(a) {
+    if (!this.n8.mapper || !this.n8.mapper.__fk) return;
+    if (this.frm && this.req < 0 && !this.fsu) this.frm = false;
+    if (this.jn) { this.jn = 0; this.jp = false; if (this.frm) this.fsu = true; }
+    this.fg = this.fvd = false; this.furw = a >= 0x8000 || (a >= 0x5000 && a < 0x6000); this.fuw = !(a >= 0x100 && a < 0x200);
+  }
+  fkInfo(mp) { this.wd = 0x80 | (((this.req >> 8) & 3) << 5) | mp.pmode; }
+  fkVuelta(mp, gancho) {
+    if (gancho) this.pet = 1;
+    else if (this.fsu) { this.pc = this.frpc; this.pet = 1; }
+    else { this.pc = (this.jn === 4 ? this.j0 + 1 : this.j0) & 0x7FFF; this.pet = 0; }
+    this.jn = 0; this.jp = this.frm = this.fg = this.fsu = this.fvd = false; this.pend = 1; this.paradas++; this.alOs(mp, 176);
+  }
+  fkFalta(mp, a) { const pg = mp.pg11[(a >> 13) & 3] >> 1, t = this.tabla[pg & 255]; return !(t & 0x80) || ((t >> 5) & 3) !== (pg >> 8); }
+
   // ventana del modo OS ($5FF8-$5FFF); -1 = no es nuestra
   ventana(a) {
     if (this.c5 && a >= 0x5FE0 && a < 0x5FF0) return (a & 15) < (this.k === 2 ? 16 : 12) ? this.refs[a & 15] : 0;
@@ -120,6 +172,7 @@ class Multijuego {
   // hay que usar: el 268 guardado si vuelve de una carga.
   envolver(mp, m) {
     if (m === 5) return this.envolver5(mp);
+    if (m === 176) return this.envolverFk(mp);
     if (m === 268) {
       if (this.guardado) { mp = this.guardado; if (mp.irqOn) this.n8.irqMapper(true); }   // la IRQ vuelve a verse
       else mesen268(mp);
@@ -161,7 +214,7 @@ class Multijuego {
   // vuelta al modo OS (vs_ret): mapper $FF, reg 141 y filas a cero
   alOs(mp, m) {
     const n8 = this.n8;
-    this.guardado = (m === 268 || m === 5) ? mp : null;
+    this.guardado = (m === 268 || m === 5 || m === 176) ? mp : null;
     n8.mapper = null; n8.mapperNum = 0xFF; n8.fpga[131] = 0xFF; n8.fpga[141] = 0; n8.fpga[142] = n8.fpga[143] = 0xFF;
     n8.irqMapper(false);
     n8.aplicarExp();
@@ -255,6 +308,51 @@ Multijuego.prototype.mirar5 = function (mp) {
   for (const i of usA) ve(pc(mp.ca[i]), cb, 0x3F);
   for (const j of usB) ve(pc(mp.cb[j]), cb, 0x3F);
   if (req < 0 && this.eFalta && mp.exMode === 1) req = this.ePag;
+  this.req = req;
+};
+
+// ---------------------------------------------------------------- 115: el 176 de mappers_f2.js con la caché
+Multijuego.prototype.envolverFk = function (mp) {
+  if (this.guardado) { mp = this.guardado; if (mp.irqOn) this.n8.irqMapper(true); }
+  this.guardado = null; this.ext = false; this.k = 3; this.jn = 0; this.jp = this.frm = this.fg = this.furw = this.fuw = this.fsu = this.fvd = false;
+  if (!mp.__fk) {
+    mp.__fk = true;
+    mp.c.chrRam = true;                        // el 115 solo lleva juegos de CHR-RAM (cfg[7] en el RTL)
+    const self = this, n8 = this.n8, leer0 = mp.read.bind(mp), upd0 = mp.upd.bind(mp), esc0 = mp.write.bind(mp), sub3 = n8.subNum === 3;
+    mp.msb = 0; mp.pg11 = [0, 1, sub3 ? 0xFE : 0x3E, sub3 ? 0xFF : 0x3F];
+    mp.upd = function () {
+      upd0();
+      const R = this.R, pB = sub3 ? (this.msb << 8) | ((this.pbase & 0x7F) << 1) : this.pbase << 1;
+      const pim = sub3 && this.pmode === 0 ? 0xFF : 0x3F >> this.pmode, L = r => (this.ext ? r | pB : (r & pim) | (pB & ~pim)) & 0x7FF;
+      const L0 = L(R[6]), L1 = L(R[7]), L2 = L(this.ext ? R[8] : 0xFE), L3 = L(this.ext ? R[9] : 0xFF), b4 = pB & 0x7FC;
+      if (this.pmode === 3) this.pg11 = [pB, pB | 1, pB, pB | 1].map(x => x & 0x7FF);
+      else if (this.pmode === 4) this.pg11 = [b4, b4 | 1, b4 | 2, b4 | 3];
+      else if (this.pmode < 3) this.pg11 = this.ip ? [L2, L1, L0, L3] : [L0, L1, L2, L3];
+    };
+    mp.write = (a, v) => {
+      if (sub3 && a >= 0x5000 && a < 0x6000 && (a & 0x10) && (mp.fkregs || !mp.wcfg)) {   // JX9003B: A2-A0
+        const n = a & 7; if (n === 5) mp.msb = v & 15; if (n < 4 || n === 7) esc0((a & ~7) | (n & 3), n === 0 ? v & 0x77 : n === 2 ? v & 0xBF : v);
+        mp.upd();
+      } else esc0(a, v);
+      self.mirarFk(mp);
+    };
+    mp.read = a => {
+      if (a < 0x8000) return leer0(a);
+      const b = mp.pg11[(a >> 13) & 3], t = self.tabla[(b >> 1) & 255];
+      if (!(t & 0x80) || ((t >> 5) & 3) !== (b >> 9)) return 0xFF;
+      return n8.prgrom[((((t & 0x1F) << 1) | (b & 1)) << 13) | (a & 0x1FFF)];
+    };
+    mp.upd();
+  }
+  this.mirarFk(mp);
+  return mp;
+};
+Multijuego.prototype.mirarFk = function (mp) {
+  let req = -1;
+  for (let w = 0; w < 4; w++) {
+    const pg = mp.pg11[w] >> 1, t = this.tabla[pg & 255];
+    if ((t & 0x80) && ((t >> 5) & 3) === (pg >> 8)) this.refs[(t & 31) >> 3] |= 1 << (t & 7); else if (req < 0) req = pg;
+  }
   this.req = req;
 };
 
