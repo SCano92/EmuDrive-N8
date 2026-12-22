@@ -2,7 +2,7 @@
 // imagen del OS se pone en la PRG-RAM como la deja ella). GPL-3.0-or-later.
 //
 //   node verificar/multijuego.js --img SD.img --os OS.BIN --rom "Pocket" [--juegos 0,1,7]   (COOLBOY, 111.RBF)
-//   node verificar/multijuego.js --img SD.img --os OS.BIN --rom "Action 52"                  (228, 110.RBF)
+//   node verificar/multijuego.js --img SD.img --os OS.BIN --rom "Action 52"                  (228, 112.RBF)
 //
 // La tarjeta tiene que llevar EDFC (OS.BIN, LANG.BIN, NSFPLAY.BIN, MAPROUT.BIN y los RBF; su contenido da igual: EmuDrive
 // no los ejecuta) y la ROM en la raíz; Pocket Games, ya convertida con tools/multijuego/unif_a_nes.py del OpenFirmware.

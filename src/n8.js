@@ -397,10 +397,12 @@ class N8 {
   // ------------------------------------------------------------------ bus de la CPU
   read(a) {
     if (this.real) return this.enCiclo ? this.leerAnidado(a) : this.cicloReal(a, true, 0);
+    if (this.mj.k === 2) { const v = this.mj.busLee(a); if (v >= 0) return v; }   // la parada del 117.RBF
     return this.read0(a);
   }
   write(a, v) {
     if (this.real) { if (this.enCiclo) { if (a < 0x4020) this.write0(a, v); return; } this.cicloReal(a, false, v); return; }
+    if (this.mj.k === 2) this.mj.busEsc(a);
     this.write0(a, v);
   }
   read0(a) {

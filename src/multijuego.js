@@ -1,4 +1,4 @@
-// EmuDrive N8 — multijuego del OpenFirmware (110.RBF: Action 52; 111.RBF: COOLBOY; 112.RBF: MMC5 con caché).
+// EmuDrive N8 — multijuego del OpenFirmware (112.RBF, antes 110: Action 52; 111.RBF: COOLBOY; 117.RBF: MMC5 con caché).
 // GPL-3.0-or-later. Sigue hdl/rtl/n8_os_iface.v («multijuego»), mapper_multi_b.v y mapper_coolboy.v (MJ = 1) y
 // docs/multijuego.md del OpenFirmware.
 //
@@ -10,7 +10,7 @@
 // 111.RBF: el juego también puede pedir el trozo de $8000 desde la RAM: $5FF2/$5FF3 = vuelta y luego $5FF1 (el cartucho
 // pasa al modo OS en esa escritura). Los registros del 268 se conservan en el modo OS (solo RESET los borra); los del 228
 // vuelven a cero (el OS repite la escritura que eligió el banco).
-// 112.RBF (MMC5 de hasta 1 MiB de PRG y 1 MiB de CHR, mapper_mmc5.v con CACHE = 1; docs/cache-bancos.md del
+// El 112.RBF de antes de la 1.3.0.63 (MMC5 de hasta 1 MiB de PRG y 1 MiB de CHR, mapper_mmc5.v con CACHE = 1; docs/cache-bancos.md del
 // OpenFirmware): caché de bancos. Una tabla de 256 (regs 145/146 del OS: 0-63 PRG en páginas de 16 KiB, 128-255 CHR en
 // páginas de 8 KiB; bit 7 = cargada, bits 5-0 = hueco) dice dónde está cada página en la SRAM. Tras escribir un registro
 // de banco (o el PPUCTRL, o al volver al juego), si a uno en uso le falta su página, la siguiente lectura de la ROM (no
@@ -38,9 +38,11 @@ class Multijuego {
     this.k = 1;                                // 1 = 112 (PRG en páginas de 16 KiB), 2 = 117 (de 8 KiB)
     this.eFalta = false; this.ePag = 0;        // ExRAM en modo 1: la página de un tile que no estaba (e_falta, e_pag)
     this.paradas = 0;                          // paradas de la caché (para verificar/ y el aviso)
+    this.kn = 0; this.kOp = false; this.kVec = false; this.kVta = false; this.kRep = -1;   // la parada del 117 (busLee)
+    this.kUlt = 0; this.kA0 = 0; this.kPed = 0;
     this.cargas = 0;                           // páginas cargadas (para verificar/)
   }
-  borrar() { this.pend = 0; this.vuelta = 0; this.pet = 0; this.vs = 0; this.pedido = 0; this.wa = 0; this.wd = 0; this.pc = 0; this.req = -1; }
+  borrar() { this.kn = 0; this.kVta = true; this.pend = 0; this.vuelta = 0; this.pet = 0; this.vs = 0; this.pedido = 0; this.wa = 0; this.wd = 0; this.pc = 0; this.req = -1; }
   // RESET de la consola (map_reset): nada pendiente y los registros del 268, a cero
   reset() { this.borrar(); this.guardado = null; }
 
@@ -56,6 +58,46 @@ class Multijuego {
     this.tabla[this.cidx] = v; this.cidx = (this.cidx + 1) & 255;
   }
   reg147() { this.refs.fill(0); if (this.guardado && this.guardado.__c5) this.mirar5(this.guardado); }
+
+  // 117.RBF desde la 1.3.0.63 (n8_os_iface.v, c_op): cada ciclo de bus de la CPU pasa por aquí. La parada solo empieza en
+  // un opcode seguro (tras una escritura que no es de la pila, tras un vector o la primera lectura al volver del OS), en
+  // la ROM o en la WRAM: JMP ($6C6C), el puntero $8000 y el modo OS. Antes, la falta de un tile paraba en cualquier
+  // lectura y el juego se perdía (Mega Man 7). -1 = la FPGA no conduce esta lectura.
+  busLee(a) {
+    const juego = this.n8.mapper && this.n8.mapper.__c5;
+    if (this.kn === 5) {
+      if (a === 0x6C6D) return 0x80;
+      if (a === 0x8000) this.kn = 0;
+      if (!juego) { this.kVta = true; return -1; }
+    }
+    if (!juego) { this.kVta = true; this.kOp = this.kVec = false; this.kRep = -1; return -1; }
+    const vector = a >= 0xFFFA, zona = a >= 0x6000;
+    const seguro = zona && !vector && (this.kOp || a === this.kRep || this.kVta);
+    this.kOp = this.kVec && vector && (a & 1) === 1;
+    this.kVec = vector && !(a & 1);
+    if (zona) this.kVta = false;
+    this.kRep = seguro ? a : -1;
+    if (this.kn === 0) {
+      if (!seguro || this.req < 0) return -1;
+      this.kn = 1; this.kUlt = this.kA0 = a; this.kPed = this.req;
+      return 0x6C;
+    }
+    if (this.kn <= 3 && a === this.kUlt) return 0x6C;                       // repetida por un DMA
+    if (this.kn <= 2 && a === ((this.kUlt + 1) & 0xFFFF)) { this.kn++; this.kUlt = a; return 0x6C; }
+    if (this.kn >= 3 && a === 0x6C6C) { this.kn = 4; return 0x00; }
+    if (this.kn === 4 && a === 0x6C6D) {
+      this.kn = 5; this.pc = this.kA0 & 0x7FFF; this.pet = this.kA0 < 0x8000 ? 1 : 0;
+      this.pedido = this.kPed; this.vuelta = 0; this.pend = 1; this.paradas++;
+      this.alOs(this.n8.mapper, 5);
+      return 0x80;
+    }
+    return -1;
+  }
+  busEsc(a) {
+    this.kVec = false; this.kRep = -1;
+    this.kOp = !(a >= 0x100 && a < 0x200) && !(a >= 0x2000 && a < 0x4000 && (a & 7) === 4);
+    if (this.kn === 1) this.kn = 0;                                         // era el relleno de una interrupción
+  }
 
   // ventana del modo OS ($5FF8-$5FFF); -1 = no es nuestra
   ventana(a) {
@@ -143,7 +185,7 @@ Multijuego.prototype.envolver5 = function (mp) {
         else self.vs++;
         return v;
       }
-      if (self.req >= 0 && a < 0xFFFA) {       // parada: esta lectura ya es el $6C
+      if (self.k !== 2 && self.req >= 0 && a < 0xFFFA) {   // parada (112; la del 117, en busLee): esta lectura ya es el $6C
         self.pc = a & 0x7FFF; self.pedido = self.req; self.vuelta = 1; self.pet = 0; self.vs = 2; self.paradas++;
         return 0x6C;
       }

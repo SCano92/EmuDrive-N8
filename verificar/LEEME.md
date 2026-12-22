@@ -8,7 +8,7 @@ Compara EmuDrive con el Verilog del [OpenFirmware](https://github.com/LuiskAycar
   reproductor NSF, el reproductor del 108.RBF (VRC7: cada cambio de la salida y los niveles F1-F6) y el del 109.RBF
   (FDS: cada cambio de la salida, la barra FD en `$583E` y los bancos de `$6000-$FFFF`, también `$5FF6/$5FF7`),
   muestra a muestra.
-- **Multijuego** (`multijuego.js`, aparte): el OS de verdad (sin la BIOS) con Action 52 (110.RBF) o Pocket Games
+- **Multijuego** (`multijuego.js`, aparte): el OS de verdad (sin la BIOS) con Action 52 (112.RBF; antes 110) o Pocket Games
   convertida (111.RBF) en una imagen de la SD: las vueltas al OS para cargar cada trozo tienen que ser las del
   simulador del OpenFirmware (`tools/multijuego/simular_mj.py` y `simular_cb.py`).
   `node verificar/multijuego.js --img SD.img --os OS.BIN --rom "Pocket" --juegos 0,1,7`
