@@ -82,7 +82,8 @@ class Multijuego {
     }
     if (!juego) { this.kVta = true; this.kOp = this.kVec = false; this.kRep = -1; return -1; }
     const vector = a >= 0xFFFA, zona = a >= 0x6000;
-    const seguro = zona && !vector && (this.kOp || a === this.kRep || this.kVta);
+    const salto = this.saltoRam(a);
+    const seguro = zona && !vector && (this.kOp || a === this.kRep || this.kVta || salto);
     this.kOp = this.kVec && vector && (a & 1) === 1;
     this.kVec = vector && !(a & 1);
     if (zona) this.kVta = false;
@@ -103,7 +104,24 @@ class Multijuego {
     }
     return -1;
   }
+  // OpenFirmware 1.3.0.74 (n8_os_iface.v, r_*): ¿esta lectura es el destino de un JMP, JSR o RTS que corre en la RAM? La
+  // CPU de EmuDrive no hace las lecturas de relleno (ni la de la pila del JSR ni las dos del RTS): JSR = $20, bajo, alto y dos
+  // escrituras en la pila; RTS = $60, [pila+1], [pila+2]. El orden de la consola lo prueba hdl/sim/tb_parada117.v.
+  saltoRam(a) {
+    const R = this.rj || (this.rj = { h1a: -1, h1: 0, h2: 0, ad: false, st: 0, lo: 0, pa: 0, dst: -1, go: false });
+    const es = R.go && a === R.dst;
+    R.go = false;
+    if (a >= 0x2000) { R.h1a = -1; R.ad = false; R.st = 0; return es; }
+    const d = this.n8.ram[a & 0x7FF], sig = a === R.h1a + 1, h1 = R.h1, h2 = R.h2, ad = R.ad, st = R.st;
+    R.st = 0;
+    if (st === 1 && a === R.pa + 1) { R.go = true; R.dst = (((d << 8) | R.lo) + 1) & 0xFFFF; }
+    else if (sig && ad && (h2 === 0x4C || h2 === 0x20)) { R.go = true; R.dst = (d << 8) | h1; }
+    else if (h1 === 0x60 && R.h1a >= 0 && a >= 0x100 && a < 0x200) { R.st = 1; R.lo = d; R.pa = a; }
+    R.h2 = h1; R.h1 = d; R.ad = sig; R.h1a = a;
+    return es;
+  }
   busEsc(a) {
+    if (this.rj && !(a >= 0x100 && a < 0x200)) this.rj.go = false;
     this.kVec = false; this.kRep = -1;
     this.kOp = !(a >= 0x100 && a < 0x200) && !(a >= 0x2000 && a < 0x4000 && (a & 7) === 4);
     if (this.kn === 1) this.kn = 0;                                         // era el relleno de una interrupción
