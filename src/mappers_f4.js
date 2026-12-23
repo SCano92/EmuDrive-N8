@@ -92,6 +92,27 @@ class Coolboy extends MMC3 {
   }
 }
 
-const F4 = { 268: c => new Coolboy(c), 286: c => new BS5(c), 319: c => new HP898F(c) };
+// 122.RBF (OpenFirmware 1.3.0.73; mapper_coolboy.v con MJ = 2): el MINDKIDS de 2 MiB del Jim Power, entero en el cartucho: las
+// páginas de 8 KiB $00-$1F y $E0-$FF en la SRAM PRG y las demás en la PRG-RAM (bancos 4-7: $3C-$3F; el resto, el 5), solo
+// lectura. El OS lo marca con el submapper 9 (reg 141 = $91).
+class JimPower extends Coolboy {
+  writeLow(a, v) { if (a >= 0x5000 && a < 0x5FF0) this.exterior(a, v); }
+  write(a, v) { if (a < 0x6000 || a >= 0x8000) super.write(a, v); }
+  upd() {
+    super.upd();
+    const x = this.x || [0, 0, 0, 0], R = this.R, pm = (this.sel >> 6) & 1;
+    const mask = ((0x3F | (x[1] & 0x40) | ((x[1] & 0x20) << 2)) ^ ((x[0] & 0x40) >> 2)) ^ ((x[1] & 0x80) >> 2);
+    const base = (x[0] & 7) | ((x[1] & 0x10) >> 1) | ((x[1] & 0x0C) << 2) | ((x[0] & 0x30) << 2);
+    this.pg = [pm ? 0xFE : R[6], R[7], pm ? R[6] : 0xFE, 0xFF].map(p => (((base << 4) & ~mask) | (p & mask)) & 0xFF);
+  }
+  read(a) {
+    if (a < 0x8000) return super.read(a);
+    const p = this.pg[(a >> 13) & 3], o = a & 0x1FFF;
+    if (p < 0x20 || p >= 0xE0) return this.c.prg[((p & 0x3F) << 13) | o];
+    return this.wram[((p >> 2) === 0x0F ? 4 | (p & 3) : 5) << 13 | o];
+  }
+}
+
+const F4 = { 268: c => c.sub === 9 ? new JimPower(c) : new Coolboy(c), 286: c => new BS5(c), 319: c => new HP898F(c) };
 const N4 = { 268: 'Coolboy / MINDKIDS (268)', 286: 'Waixing BS-5 (286)', 319: 'HP-898F (319)' };
 module.exports = { F4, N4 };
